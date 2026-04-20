@@ -361,6 +361,7 @@ def status_update(
     actor: str,
     reason: str = "",
     summary: str = "",
+    _recursion_guard: bool = False,
 ) -> int:
     _validate_token("task id", task_id)
 
@@ -386,7 +387,7 @@ def status_update(
 
     dependency = str(task.get("dependency", "") or "")
 
-    if actor != owner:
+    if actor != owner and not _recursion_guard:
         _abort(f"forbidden: actor '{actor}' cannot update task '{task_id}' owned by '{owner}'")  # shipguard:ignore PY-007
 
     if dependency and status in ("in_progress", "done"):
@@ -430,6 +431,18 @@ def status_update(
         task.pop("summary", None)  # type: ignore[union-attr]
 
     _write_contract(contract_file, doc)
+
+    # Auto-approve hook: plan_proposed → plan_approved when task.autonomy=ai_driven
+    if status == "plan_proposed" and not _recursion_guard:
+        task_autonomy = str(task.get("autonomy") or "ai_driven")
+        if task_autonomy == "ai_driven":
+            print(f"Auto-approving task '{task_id}' (autonomy=ai_driven)")
+            status_update(
+                contract_file, task_id, "plan_approved",
+                actor="ai-autonomy",
+                summary="auto-approved per task autonomy setting",
+                _recursion_guard=True,
+            )
 
     # Warn about unverified acceptance criteria when marking done
     if status == "done":
