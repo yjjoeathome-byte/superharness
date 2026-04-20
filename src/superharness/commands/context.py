@@ -241,6 +241,13 @@ def task_context(project_dir: Path | str, task_id: str | None) -> str:
 def main(argv: list[str] | None = None) -> None:
     import argparse
 
+    # Windows consoles default to cp1252, which cannot encode the box-drawing
+    # characters used in our output. Reconfigure stdout to UTF-8 when possible.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+    except (AttributeError, ValueError, OSError):
+        pass
+
     if argv is None:
         argv = sys.argv[1:]
 

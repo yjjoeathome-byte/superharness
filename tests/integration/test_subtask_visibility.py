@@ -63,12 +63,16 @@ tasks:
 
 
 def _run(args: list[str], cwd: Path) -> tuple[int, str, str]:
+    # Force UTF-8 on subprocess stdout/stderr so box-drawing and emoji chars
+    # survive the Windows default cp1252 codec.
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     r = subprocess.run(
         [sys.executable, "-m"] + args,
         cwd=str(cwd),
         capture_output=True,
         text=True,
-        env={**os.environ},
+        encoding="utf-8",
+        env=env,
     )
     return r.returncode, r.stdout, r.stderr
 

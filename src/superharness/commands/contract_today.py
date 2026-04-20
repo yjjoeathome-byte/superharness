@@ -209,6 +209,14 @@ def contract_today(project_dir: str, agent: str = "", include_subtasks: bool = F
 def main(argv: list[str] | None = None) -> None:
     import argparse
 
+    # Windows consoles default to cp1252, which cannot encode the box-drawing
+    # characters and status emojis used in the table output. Reconfigure
+    # stdout to UTF-8 when possible.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+    except (AttributeError, ValueError, OSError):
+        pass
+
     if argv is None:
         argv = sys.argv[1:]
 
