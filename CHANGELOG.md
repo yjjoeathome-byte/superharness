@@ -30,3 +30,4 @@
 - 2026-04-24 (v1.33.3): fix(engine): inbox duplicate check allows same-task-different-agent for discussion round tasks (regression from 92a2f32).
 - 2026-04-24 (v1.33.3): fix(monitor): dashboard inbox reader no longer returns empty on Windows (fcntl import was Unix-only).
 - 2026-04-24 (v1.33.3): fix(dispatch): --print-only now short-circuits before spawning the launcher (fixes CI flake where missing claude/codex binary marked items as failed).
+- 2026-04-24 (iter-0): fix(foundation): daemon module target, TaskStatus enum gaps, fail-open scope, .gitignore runtime leaks, contract YAML corruption, dispatch log path sanitization for task IDs containing `/`; add regression test and three review docs + defense plan.

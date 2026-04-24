@@ -23,3 +23,6 @@ contracts/
 review-lenses/
 benchmark.jsonl
 onboarding.yaml
+daemon.pid.json
+trace.jsonl
+*.lock.d/

@@ -24,11 +24,17 @@ class TaskStatus(str, Enum):
     plan_approved = "plan_approved"
     in_progress = "in_progress"
     report_ready = "report_ready"
+    # Review lifecycle — treated as canonical by engine/next_action.py.
+    # Kept in sync so validators don't reject legitimate in-flight states.
+    pending_user_approval = "pending_user_approval"
+    review_requested = "review_requested"
     review_passed = "review_passed"
+    review_failed = "review_failed"
     pr_open = "pr_open"
     done = "done"
     failed = "failed"
     blocked = "blocked"
+    stopped = "stopped"
     # Phase 2: agent liveness signals
     waiting_input = "waiting_input"   # agent paused, needs human response
     paused = "paused"                 # agent suspended (e.g. budget gate)
