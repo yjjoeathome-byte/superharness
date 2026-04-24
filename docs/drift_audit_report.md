@@ -12,7 +12,7 @@
 
 | Category | Affected tasks | Status |
 |---|---|---|
-| `AC_DICT` — `acceptance_criteria` item is a dict, not a string | 1 (task index 85) | Fix in Iteration 4 |
+| `AC_DICT` — `acceptance_criteria` item is a dict, not a string | 1 (task index 85) | Resolved in Iteration 4 |
 
 All other 93 tasks pass `ContractTask.model_validate()` cleanly.
 Contract-level fields (`id`, `created`, `created_by`, `status`) are present and valid.

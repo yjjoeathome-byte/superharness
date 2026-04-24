@@ -34,3 +34,4 @@
 - 2026-04-24 (iter-1): feat(contract): add `shux contract --validate` / `shux contract validate` — exits 0 on clean schema, non-zero with structured error list; supports --json output for CI.
 - 2026-04-24 (iter-2): refactor(contract): centralize _write_contract into engine/contract_io.py — warn-only Pydantic validation on every write; atomic temp-file + fsync pattern; migrate task.py, close.py, verify.py, test_type.py, subtask_cancel.py.
 - 2026-04-24 (iter-3): chore(schema): add live-contract compliance test (intentional RED — 1 drift: task 85 AC_DICT) + drift audit report.
+- 2026-04-24 (iter-4): fix(contract-data): task feat.headless.auto-approve-policy acceptance_criteria[0] was a YAML dict, converted to quoted string; compliance test now green.

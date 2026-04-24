@@ -1883,7 +1883,7 @@ tasks:
   workflow: implementation
   development_method: tdd
   acceptance_criteria:
-  - support auto_approve_plans: true in policy/profile.yaml
+  - "support auto_approve_plans: true in policy/profile.yaml"
   - Auto-approver validates plan format before advancing status
   - Immediate re-enqueue for implementation after auto-approval
   - Toggleable per-project or per-task
