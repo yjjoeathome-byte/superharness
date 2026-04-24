@@ -38,3 +38,4 @@
 - 2026-04-24 (iter-5): feat(contract): promote write_contract to strict enforcement (Layer 3a) — raises ContractValidationError on schema violation; SUPERHARNESS_SCHEMA_ENFORCEMENT=warn escape hatch for emergencies; update test fixture to include required contract-level fields.
 - 2026-04-24 (iter-6): fix(watcher): add _reconcile_paused_dead_pids — paused inbox items with dead launcher pids now transition to failed on next watcher tick; prevents permanent agent lane blocks after single dispatch crash.
 - 2026-04-24 (iter-7): fix(daemon): split daemon.pid.json into daemon-state.json (daemon.py) and operator-state.json (operator.py) — eliminates key collision; update cli.py dashboard port lookup and onboard.py gitignore entries.
+- 2026-04-24 (v1.34.0): chore(release): bump version to 1.34.0 — defense hardening iterations 0-7 (Layer 2 + 3a, paused-pid reconciliation, PID schema split).
