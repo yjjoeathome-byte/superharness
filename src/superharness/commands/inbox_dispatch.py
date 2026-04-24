@@ -428,6 +428,39 @@ def _read_context_cache_cost(project_dir: str, task_id: str) -> float:
 
 
 # ---------------------------------------------------------------------------
+# Harness routing helper
+# ---------------------------------------------------------------------------
+
+def _resolve_owner(item_to: str, task_id: str, project_dir: str) -> str:
+    """Ask the harness dispatch advisor which owner to use.
+
+    Returns the advisor's suggestion when available; falls back to item_to.
+    Never raises — harness is enhancement-only, not a hard dependency.
+    """
+    try:
+        from superharness.harness.config import load_harness_config
+        from superharness.harness.orchestrator_advisor import OrchestratorDispatchAdvisor
+        from superharness.harness.owner_registry import OwnerRegistry
+
+        cfg = load_harness_config(project_dir)
+        if not cfg.enabled or not cfg.owners:
+            return item_to
+
+        registry = OwnerRegistry.from_config(cfg)
+        advisor = OrchestratorDispatchAdvisor(registry, cfg)
+        suggested = advisor.advise(task_id)
+        if suggested and suggested != item_to:
+            print(
+                f"[harness] routing {task_id} → {suggested} (was: {item_to})",
+                file=__import__("sys").stderr,
+            )
+            return suggested
+    except Exception:
+        pass
+    return item_to
+
+
+# ---------------------------------------------------------------------------
 # Main dispatch logic
 # ---------------------------------------------------------------------------
 
@@ -518,6 +551,9 @@ def _do_dispatch(
 
     if not item_project:
         item_project = project_dir
+
+    # Harness routing: availability-first owner selection (advisory, falls back to item_to)
+    item_to = _resolve_owner(item_to, item_task, project_dir)
 
     # Determine execution project (worker mode)
     exec_project = item_project

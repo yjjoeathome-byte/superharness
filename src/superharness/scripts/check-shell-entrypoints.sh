@@ -22,6 +22,8 @@ ENTRYPOINT_FILES=(
   "src/superharness/scripts/inbox-watch.sh"
   "src/superharness/scripts/install-remote.sh"
   "src/superharness/scripts/install-launchd-inbox-watcher.sh"
+  "src/superharness/scripts/install-launchd-ollama.sh"
+  "src/superharness/scripts/install-launchd-orchestrator.sh"
   "src/superharness/scripts/install-systemd-inbox-watcher.sh"
   "src/superharness/scripts/install-git-hooks.sh"
   "src/superharness/scripts/task.sh"

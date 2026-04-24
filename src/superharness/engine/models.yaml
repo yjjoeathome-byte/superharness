@@ -11,6 +11,11 @@ model_map:
     mini: flash
     standard: pro
     max: ultra
+  # Harness-local: phi4-mini via Ollama (operational decisions only)
+  harness-local:
+    mini: phi4-mini
+    standard: phi4-mini
+    max: phi4-mini
 
 pricing:
   claude-opus-4-7:

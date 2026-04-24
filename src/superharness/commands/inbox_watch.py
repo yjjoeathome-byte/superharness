@@ -637,6 +637,50 @@ def _run_gc_if_due(project_dir: str, cycle_count: int) -> bool:
     return result.get("reconciled", 0) >= 0
 
 
+def _run_health_check(project_dir: str) -> None:
+    """Ask the harness layer (phi4-mini or rules) how the watcher should proceed.
+
+    Logs the decision but never blocks the watcher cycle — if the harness
+    module is unavailable, this is a silent no-op.
+    """
+    try:
+        from superharness.harness.config import load_harness_config
+        from superharness.harness.watcher_advisor import WatcherHealthAdvisor, WatcherState
+
+        cfg = load_harness_config(project_dir)
+        if not cfg.enabled:
+            return
+
+        lock_dir = _lock_dir_path(project_dir)
+        lock_age_s: int | None = None
+        lock_pid_alive = True
+        if os.path.isdir(lock_dir):
+            try:
+                lock_age_s = int(time.time() - os.stat(lock_dir).st_mtime)
+            except OSError:
+                pass
+            lock_pid = _read_lock_pid(lock_dir)
+            lock_pid_alive = _pid_is_running(lock_pid)
+
+        state = WatcherState(
+            heartbeat_age_s=_heartbeat_age_seconds(project_dir),
+            lock_age_s=lock_age_s,
+            lock_pid_alive=lock_pid_alive,
+        )
+
+        advisor = WatcherHealthAdvisor(cfg)
+        decision = advisor.assess(state)
+
+        if decision.action not in ("continue", ""):
+            print(
+                f"[harness] {decision.action}: {decision.reason} "
+                f"(confidence={decision.confidence:.2f})",
+                file=sys.stderr,
+            )
+    except Exception as exc:
+        print(f"[harness] health check skipped: {exc}", file=sys.stderr)
+
+
 def _run_scripts(
     project_dir: str,
     *,
@@ -658,6 +702,9 @@ def _run_scripts(
     if os.path.isfile(deadline_check) and os.access(deadline_check, os.X_OK):
         subprocess.run(["bash", deadline_check, "--project", project_dir],
                        check=False, capture_output=False)
+
+    # Harness health check (phi4-mini or rule-based fallback)
+    _run_health_check(project_dir)
 
     # Heartbeat: write legacy timestamp + structured contract heartbeat
     _run_scripts_heartbeat(project_dir)

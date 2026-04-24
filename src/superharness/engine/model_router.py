@@ -26,6 +26,12 @@ MODEL_MAP: dict[str, dict[str, str]] = {
         "standard": "pro",
         "max": "ultra"
     },
+    # Harness-local: phi4-mini via Ollama — operational decisions only, not task content
+    "harness-local": {
+        "mini": "phi4-mini",
+        "standard": "phi4-mini",
+        "max": "phi4-mini",
+    },
 }
 
 VALID_TIERS = {"mini", "standard", "max"}
