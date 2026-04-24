@@ -36,3 +36,4 @@
 - 2026-04-24 (iter-3): chore(schema): add live-contract compliance test (intentional RED — 1 drift: task 85 AC_DICT) + drift audit report.
 - 2026-04-24 (iter-4): fix(contract-data): task feat.headless.auto-approve-policy acceptance_criteria[0] was a YAML dict, converted to quoted string; compliance test now green.
 - 2026-04-24 (iter-5): feat(contract): promote write_contract to strict enforcement (Layer 3a) — raises ContractValidationError on schema violation; SUPERHARNESS_SCHEMA_ENFORCEMENT=warn escape hatch for emergencies; update test fixture to include required contract-level fields.
+- 2026-04-24 (iter-6): fix(watcher): add _reconcile_paused_dead_pids — paused inbox items with dead launcher pids now transition to failed on next watcher tick; prevents permanent agent lane blocks after single dispatch crash.
