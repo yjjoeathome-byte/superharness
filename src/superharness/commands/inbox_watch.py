@@ -637,6 +637,26 @@ def _run_gc_if_due(project_dir: str, cycle_count: int) -> bool:
     return result.get("reconciled", 0) >= 0
 
 
+def _sqlite_tick(project_dir: str, now: str) -> None:
+    """Run SQLite-side per-tick operations: drain yaml_sync queue + record heartbeat.
+
+    Never raises. Silently skipped if SQLite backend is not initialised yet.
+    """
+    try:
+        from superharness.engine.db import get_connection, init_db
+        from superharness.engine import yaml_sync, ledger_dao
+        conn = get_connection(project_dir)
+        try:
+            init_db(conn)
+            yaml_sync.drain(conn, project_dir)
+            ledger_dao.record(conn, agent="watcher", action="tick", now=now)
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
 def _run_scripts(
     project_dir: str,
     *,
@@ -649,6 +669,9 @@ def _run_scripts(
     recover_action: str,
 ) -> None:
     script_dir = _find_scripts_dir()
+
+    # SQLite tick: drain dual-write queue + record heartbeat
+    _sqlite_tick(project_dir, _now_utc())
 
     # Worker sync
     _sync_worker_copy(project_dir)
