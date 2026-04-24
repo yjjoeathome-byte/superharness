@@ -54,3 +54,4 @@
 - 2026-04-25: feat(engine): add yaml_sync.py + parity.py (dual-write queue and drift detection) with 69 db unit tests; fix inbox_dao.get_stale and watcher_singleton stale-check for SQLite Z-suffix incompatibility
 - 2026-04-25: feat(engine): iter 5+6 — wire _sqlite_tick into watcher (per-cycle drain+heartbeat) and _sqlite_mirror_dispatch into inbox_dispatch (launched/failed/done/paused dual-write + ledger trace)
 - 2026-04-25: feat(engine): iter 7+8 — orchestrator SQLite ledger+subtask upsert in delegate.py; contract_io.write_contract auto-syncs all tasks to SQLite on every write
+- 2026-04-25: feat(engine): iter 10+11 — watcher SQLite singleton acquire/release/heartbeat; dispatch review_dao outcome recording for agent performance tracking

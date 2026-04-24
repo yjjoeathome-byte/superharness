@@ -637,6 +637,42 @@ def _run_gc_if_due(project_dir: str, cycle_count: int) -> bool:
     return result.get("reconciled", 0) >= 0
 
 
+def _sqlite_singleton_acquire(project_dir: str) -> None:
+    """Acquire the SQLite watcher singleton lease. Never raises."""
+    try:
+        import socket
+        from superharness.engine.db import get_connection, init_db
+        from superharness.engine import watcher_singleton
+        now = _now_utc()
+        conn = get_connection(project_dir)
+        try:
+            init_db(conn)
+            watcher_singleton.acquire(
+                conn, pid=os.getpid(), hostname=socket.gethostname(), now=now
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
+def _sqlite_singleton_release(project_dir: str) -> None:
+    """Release the SQLite watcher singleton lease. Never raises."""
+    try:
+        from superharness.engine.db import get_connection, init_db
+        from superharness.engine import watcher_singleton
+        conn = get_connection(project_dir)
+        try:
+            init_db(conn)
+            watcher_singleton.release(conn, os.getpid())
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
 def _sqlite_tick(project_dir: str, now: str) -> None:
     """Run SQLite-side per-tick operations: drain yaml_sync queue + record heartbeat.
 
@@ -644,12 +680,13 @@ def _sqlite_tick(project_dir: str, now: str) -> None:
     """
     try:
         from superharness.engine.db import get_connection, init_db
-        from superharness.engine import yaml_sync, ledger_dao
+        from superharness.engine import yaml_sync, ledger_dao, watcher_singleton
         conn = get_connection(project_dir)
         try:
             init_db(conn)
             yaml_sync.drain(conn, project_dir)
             ledger_dao.record(conn, agent="watcher", action="tick", now=now)
+            watcher_singleton.heartbeat(conn, os.getpid(), now)
             conn.commit()
         finally:
             conn.close()
@@ -928,7 +965,11 @@ def watch(
         print(f"Watcher already running for project: {project_dir}")
         return 0
 
+    # Acquire SQLite singleton lease alongside filesystem lock
+    _sqlite_singleton_acquire(project_dir)
+
     def _on_exit(signum: int = 0, frame: object = None) -> None:
+        _sqlite_singleton_release(project_dir)
         _release_watcher_lock(lock_dir)
         if signum:
             sys.exit(0)
@@ -960,6 +1001,7 @@ def watch(
             def _stop(signum: int, frame: object) -> None:
                 running[0] = False
                 print("\nWatcher stopped.")
+                _sqlite_singleton_release(project_dir)
                 _release_watcher_lock(lock_dir)
                 sys.exit(0)
 

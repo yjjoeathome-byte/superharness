@@ -409,6 +409,33 @@ def _mark_item_paused_dirty(inbox_file: str, item_id: str, paused_at: str) -> bo
     return False
 
 
+def _sqlite_record_review(
+    project_dir: str,
+    owner: str,
+    task_type: str,
+    duration_s: float,
+    score: float,
+    failed: bool,
+    now: str,
+) -> None:
+    """Record dispatch outcome in review_dao for agent performance tracking. Never raises."""
+    try:
+        from superharness.engine.db import get_connection, init_db
+        from superharness.engine import review_dao
+        conn = get_connection(project_dir)
+        try:
+            init_db(conn)
+            review_dao.record(
+                conn, owner=owner, task_type=task_type,
+                duration_s=duration_s, score=score, failed=failed, now=now,
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
 def _sqlite_mirror_dispatch(
     project_dir: str,
     item_id: str,
@@ -767,6 +794,11 @@ def _do_dispatch(
         except Exception:
             pass
 
+        _sqlite_record_review(
+            project_dir, owner=item_to, task_type="dispatch",
+            duration_s=_time.time() - _launch_start, score=0.0, failed=True, now=fail_now,
+        )
+
         return 1
 
     # Reconcile in non-interactive mode
@@ -845,6 +877,10 @@ def _do_dispatch(
                     record_dispatch(exec_project, item_task, item_to, "done", _elapsed, cost_usd=_cost)
                 except Exception:
                     pass
+                _sqlite_record_review(
+                    project_dir, owner=item_to, task_type="dispatch",
+                    duration_s=_elapsed, score=1.0, failed=False, now=reconcile_now,
+                )
                 return 0
             print(f"Inbox item updated: {item_id} -> failed (non-interactive launch exited without done/failed)")
             try:
@@ -853,6 +889,10 @@ def _do_dispatch(
                 record_dispatch(exec_project, item_task, item_to, "failed", _elapsed, cost_usd=_cost)
             except Exception:
                 pass
+            _sqlite_record_review(
+                project_dir, owner=item_to, task_type="dispatch",
+                duration_s=_elapsed, score=0.0, failed=True, now=reconcile_now,
+            )
             return 1
 
     return 0
