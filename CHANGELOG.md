@@ -35,3 +35,4 @@
 - 2026-04-24 (iter-2): refactor(contract): centralize _write_contract into engine/contract_io.py — warn-only Pydantic validation on every write; atomic temp-file + fsync pattern; migrate task.py, close.py, verify.py, test_type.py, subtask_cancel.py.
 - 2026-04-24 (iter-3): chore(schema): add live-contract compliance test (intentional RED — 1 drift: task 85 AC_DICT) + drift audit report.
 - 2026-04-24 (iter-4): fix(contract-data): task feat.headless.auto-approve-policy acceptance_criteria[0] was a YAML dict, converted to quoted string; compliance test now green.
+- 2026-04-24 (iter-5): feat(contract): promote write_contract to strict enforcement (Layer 3a) — raises ContractValidationError on schema violation; SUPERHARNESS_SCHEMA_ENFORCEMENT=warn escape hatch for emergencies; update test fixture to include required contract-level fields.

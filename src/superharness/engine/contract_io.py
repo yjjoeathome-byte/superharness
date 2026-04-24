@@ -17,22 +17,39 @@ from superharness.engine.schemas import Contract
 
 logger = logging.getLogger(__name__)
 
+
+class ContractValidationError(RuntimeError):
+    """Raised when write_contract() is given a document that fails schema validation."""
+
+
 try:
     from ruamel.yaml import YAML as RuamelYAML
     _RT_AVAILABLE = True
 except ImportError:
     _RT_AVAILABLE = False
 
+# Break-glass escape: SUPERHARNESS_SCHEMA_ENFORCEMENT=warn → logs at CRITICAL but still writes.
+import os as _os
+_ENFORCEMENT = _os.environ.get("SUPERHARNESS_SCHEMA_ENFORCEMENT", "strict")
+
 
 def write_contract(path: str, doc: object) -> None:
     try:
         Contract.model_validate(doc)
     except ValidationError as exc:
-        errs = "; ".join(
-            f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}"
+        errs = "\n".join(
+            f"  {'.'.join(str(x) for x in e['loc'])}: {e['msg']}"
             for e in exc.errors()
         )
-        logger.warning("contract schema warning (write allowed): %s", errs)
+        if _ENFORCEMENT == "warn":
+            logger.critical(
+                "SCHEMA ENFORCEMENT BYPASSED (SUPERHARNESS_SCHEMA_ENFORCEMENT=warn). "
+                "Violations:\n%s", errs
+            )
+        else:
+            raise ContractValidationError(
+                f"Refusing to write contract: {len(exc.errors())} schema violation(s)\n{errs}"
+            ) from exc
 
     dir_ = os.path.dirname(os.path.abspath(path))
     base = os.path.basename(path)

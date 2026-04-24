@@ -36,10 +36,8 @@ def test_write_valid_contract_succeeds(tmp_path):
     assert len(loaded["tasks"]) == 1
 
 
-def test_write_invalid_contract_logs_warning_but_writes(tmp_path, caplog):
-    import logging
-
-    from superharness.engine.contract_io import write_contract
+def test_write_invalid_contract_raises(tmp_path):
+    from superharness.engine.contract_io import ContractValidationError, write_contract
 
     doc = {
         "id": "test-002",
@@ -59,12 +57,11 @@ def test_write_invalid_contract_logs_warning_but_writes(tmp_path, caplog):
         "failures": [],
     }
     path = str(tmp_path / "contract.yaml")
-    with caplog.at_level(logging.WARNING, logger="superharness.engine.contract_io"):
+    with pytest.raises(ContractValidationError) as exc_info:
         write_contract(path, doc)
 
-    assert os.path.exists(path), "file must be written even on schema warning"
-    assert any("schema warning" in r.message.lower() or "acceptance_criteria" in r.message
-               for r in caplog.records), "expected a schema warning log record"
+    assert not os.path.exists(path), "no file must be written on schema violation"
+    assert "acceptance_criteria" in str(exc_info.value)
 
 
 def test_write_is_atomic(tmp_path, monkeypatch):
@@ -85,8 +82,13 @@ def test_write_is_atomic(tmp_path, monkeypatch):
 
     monkeypatch.setattr(os, "replace", exploding_replace)
 
+    valid_doc = {
+        "id": "new", "created": "2026-01-01T00:00:00Z",
+        "created_by": "x", "status": "active",
+        "tasks": [], "decisions": [], "failures": [],
+    }
     with pytest.raises(OSError):
-        contract_io.write_contract(str(path), {"id": "new"})
+        contract_io.write_contract(str(path), valid_doc)
 
     # Original must still be intact
     assert path.read_text(encoding="utf-8") == original_content
