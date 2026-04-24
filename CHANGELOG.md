@@ -33,3 +33,4 @@
 - 2026-04-24 (iter-0): fix(foundation): daemon module target, TaskStatus enum gaps, fail-open scope, .gitignore runtime leaks, contract YAML corruption, dispatch log path sanitization for task IDs containing `/`; add regression test and three review docs + defense plan.
 - 2026-04-24 (iter-1): feat(contract): add `shux contract --validate` / `shux contract validate` — exits 0 on clean schema, non-zero with structured error list; supports --json output for CI.
 - 2026-04-24 (iter-2): refactor(contract): centralize _write_contract into engine/contract_io.py — warn-only Pydantic validation on every write; atomic temp-file + fsync pattern; migrate task.py, close.py, verify.py, test_type.py, subtask_cancel.py.
+- 2026-04-24 (iter-3): chore(schema): add live-contract compliance test (intentional RED — 1 drift: task 85 AC_DICT) + drift audit report.
