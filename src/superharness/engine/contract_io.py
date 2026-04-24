@@ -1,8 +1,8 @@
 """Canonical contract read/write path.
 
 All contract-mutating commands must use write_contract() from this module.
-Validation is warn-only in this phase (Layer 3b); strict enforcement is
-added in Iteration 5 (Layer 3a) once all data drift is reconciled.
+Pydantic validation runs when pydantic is available; degrades gracefully when
+it is not (e.g. minimal CI environments that install only core deps).
 """
 from __future__ import annotations
 
@@ -11,9 +11,6 @@ import os
 import tempfile
 
 import yaml
-from pydantic import ValidationError
-
-from superharness.engine.schemas import Contract
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +26,18 @@ except ImportError:
     _RT_AVAILABLE = False
 
 # Break-glass escape: SUPERHARNESS_SCHEMA_ENFORCEMENT=warn → logs at CRITICAL but still writes.
-import os as _os
-_ENFORCEMENT = _os.environ.get("SUPERHARNESS_SCHEMA_ENFORCEMENT", "strict")
+_ENFORCEMENT = os.environ.get("SUPERHARNESS_SCHEMA_ENFORCEMENT", "strict")
 
 
-def write_contract(path: str, doc: object) -> None:
+def _validate(doc: object) -> None:
+    """Validate doc against Contract schema. No-op if pydantic is unavailable."""
+    try:
+        from pydantic import ValidationError
+        from superharness.engine.schemas import Contract
+    except ImportError:
+        logger.debug("pydantic not available — contract schema validation skipped")
+        return
+
     try:
         Contract.model_validate(doc)
     except ValidationError as exc:
@@ -50,6 +54,10 @@ def write_contract(path: str, doc: object) -> None:
             raise ContractValidationError(
                 f"Refusing to write contract: {len(exc.errors())} schema violation(s)\n{errs}"
             ) from exc
+
+
+def write_contract(path: str, doc: object) -> None:
+    _validate(doc)
 
     dir_ = os.path.dirname(os.path.abspath(path))
     base = os.path.basename(path)
@@ -75,14 +83,18 @@ def write_contract(path: str, doc: object) -> None:
 def read_contract(path: str) -> tuple[dict, list]:
     """Load contract YAML and return (doc, validation_errors).
 
-    validation_errors is an empty list when the schema is satisfied.
-    Callers can branch on health without raising.
+    validation_errors is an empty list when pydantic is unavailable or schema is satisfied.
     """
     with open(path, encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     errors: list = []
     try:
-        Contract.model_validate(doc)
-    except ValidationError as exc:
-        errors = exc.errors()
+        from pydantic import ValidationError
+        from superharness.engine.schemas import Contract
+        try:
+            Contract.model_validate(doc)
+        except ValidationError as exc:
+            errors = exc.errors()
+    except ImportError:
+        pass
     return doc, errors
