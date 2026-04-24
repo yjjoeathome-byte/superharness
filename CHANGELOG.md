@@ -51,3 +51,4 @@
   - Fix "unbound variable" error in `delegate-to-gemini.sh`.
   - Add "Recover failed tasks" button to Dashboard UI.
   - Ensure daemon inherits PYTHONPATH to use local source when available.
+- 2026-04-25: feat(engine): add yaml_sync.py + parity.py (dual-write queue and drift detection) with 69 db unit tests; fix inbox_dao.get_stale and watcher_singleton stale-check for SQLite Z-suffix incompatibility
