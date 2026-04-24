@@ -20,7 +20,7 @@ from pathlib import Path
 import click
 
 
-_DAEMON_STATE_FILE = ".superharness/daemon.pid.json"
+_DAEMON_STATE_FILE = ".superharness/daemon-state.json"
 
 
 def _state_file(project_dir: Path) -> Path:

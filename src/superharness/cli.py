@@ -284,8 +284,8 @@ def _is_dashboard_running(project_dir: str = None) -> tuple:
     if project_dir is not None:
         real_proj = os.path.realpath(project_dir)
         
-        # Priority 1: Check daemon.pid.json for the actual port this project is using
-        daemon_file = os.path.join(real_proj, ".superharness", "daemon.pid.json")
+        # Priority 1: Check operator-state.json for the actual port this project is using
+        daemon_file = os.path.join(real_proj, ".superharness", "operator-state.json")
         if os.path.exists(daemon_file):
             try:
                 with open(daemon_file, "r") as f:
