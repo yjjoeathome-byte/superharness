@@ -52,3 +52,4 @@
   - Add "Recover failed tasks" button to Dashboard UI.
   - Ensure daemon inherits PYTHONPATH to use local source when available.
 - 2026-04-24: feat(harness): add phi4-mini harness layer — WatcherHealthAdvisor, OrchestratorDispatchAdvisor, OwnerRegistry, ReviewStore, OllamaHarnessClient + RuleBasedFallback; launchd scripts for ollama + orchestrator; v1.35.0
+- 2026-04-24: feat(harness): auto-failover on retry exhaustion — OrchestratorDispatchAdvisor.advise_failover(), FAILOVER_RETRY_THRESHOLD=2, excludes failing owner from candidate pool

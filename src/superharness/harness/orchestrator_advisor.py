@@ -32,6 +32,23 @@ class OrchestratorDispatchAdvisor:
 
         return self._round_robin(owners)
 
+    def advise_failover(
+        self,
+        task_id: str,
+        failing_owner: str,
+        available_owners: list[str] | None = None,
+    ) -> str | None:
+        """Return an alternative owner, excluding failing_owner.
+
+        Called when a task has exhausted retries on its assigned owner.
+        Returns None when no alternatives exist.
+        """
+        pool = available_owners if available_owners is not None else self._registry.available()
+        candidates = [o for o in pool if o != failing_owner]
+        if not candidates:
+            return None
+        return self.advise(task_id, available_owners=candidates)
+
     def _round_robin(self, owners: list[str]) -> str:
         idx = self._rr_index % len(owners)
         self._rr_index += 1

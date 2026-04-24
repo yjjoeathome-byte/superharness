@@ -431,12 +431,18 @@ def _read_context_cache_cost(project_dir: str, task_id: str) -> float:
 # Harness routing helper
 # ---------------------------------------------------------------------------
 
-def _resolve_owner(item_to: str, task_id: str, project_dir: str) -> str:
+FAILOVER_RETRY_THRESHOLD = 2
+
+
+def _resolve_owner(item_to: str, task_id: str, project_dir: str, retry_count: int = 0) -> str:
     """Ask the harness dispatch advisor which owner to use.
 
+    When retry_count >= FAILOVER_RETRY_THRESHOLD, triggers auto-failover:
+    excludes item_to from candidates and picks the next available owner.
     Returns the advisor's suggestion when available; falls back to item_to.
     Never raises — harness is enhancement-only, not a hard dependency.
     """
+    import sys as _sys
     try:
         from superharness.harness.config import load_harness_config
         from superharness.harness.orchestrator_advisor import OrchestratorDispatchAdvisor
@@ -448,13 +454,24 @@ def _resolve_owner(item_to: str, task_id: str, project_dir: str) -> str:
 
         registry = OwnerRegistry.from_config(cfg)
         advisor = OrchestratorDispatchAdvisor(registry, cfg)
-        suggested = advisor.advise(task_id)
-        if suggested and suggested != item_to:
-            print(
-                f"[harness] routing {task_id} → {suggested} (was: {item_to})",
-                file=__import__("sys").stderr,
-            )
-            return suggested
+
+        if retry_count >= FAILOVER_RETRY_THRESHOLD:
+            suggested = advisor.advise_failover(task_id, item_to)
+            if suggested:
+                print(
+                    f"[harness] failover: {task_id} retry={retry_count}, "
+                    f"{item_to} → {suggested}",
+                    file=_sys.stderr,
+                )
+                return suggested
+        else:
+            suggested = advisor.advise(task_id)
+            if suggested and suggested != item_to:
+                print(
+                    f"[harness] routing {task_id} → {suggested} (was: {item_to})",
+                    file=_sys.stderr,
+                )
+                return suggested
     except Exception:
         pass
     return item_to
@@ -552,8 +569,8 @@ def _do_dispatch(
     if not item_project:
         item_project = project_dir
 
-    # Harness routing: availability-first owner selection (advisory, falls back to item_to)
-    item_to = _resolve_owner(item_to, item_task, project_dir)
+    # Harness routing: availability-first owner selection + auto-failover on retry >= 2
+    item_to = _resolve_owner(item_to, item_task, project_dir, retry_count=item_retry_count)
 
     # Determine execution project (worker mode)
     exec_project = item_project

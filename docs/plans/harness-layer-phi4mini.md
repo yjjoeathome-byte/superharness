@@ -301,3 +301,36 @@ owners:
 ```
 
 All owners equal. No skills assigned. Outcomes feed ReviewStore over time.
+
+---
+
+### Iteration 11: Auto-Failover on Retry Exhaustion
+
+Triggered by Gemini's analysis: when a task has failed 2+ times on its assigned
+owner (auth block, crash, env issue), the orchestrator should automatically
+reassign to a different available owner rather than waiting for manual recovery.
+
+**RED** — `tests/unit/harness/test_orchestrator_advisor.py`
+- `advise_failover(task_id, failing_owner, available_owners)` excludes failing owner
+- Returns another available owner when one exists
+- Returns None when no other owners available
+- Still uses phi4-mini / round-robin for selection within the remaining pool
+
+**RED** — `tests/unit/test_inbox_dispatch_harness.py`
+- `_resolve_owner(..., retry_count=2)` triggers failover path
+- `_resolve_owner(..., retry_count=1)` uses normal routing
+- Failover returns a different owner than `item_to`
+- Failover falls back to `item_to` when no alternatives available
+
+**GREEN** — `src/superharness/harness/orchestrator_advisor.py`
+- `advise_failover(task_id, failing_owner, available_owners) -> str | None`
+- Filters out `failing_owner` from candidates
+- Delegates to `advise()` with the filtered pool
+
+**GREEN** — `src/superharness/commands/inbox_dispatch.py`
+- `_resolve_owner(item_to, task_id, project_dir, retry_count=0)`
+- When `retry_count >= 2`: call `advisor.advise_failover()` instead of `advisor.advise()`
+- Log: `[harness] failover: task {task_id} retry={retry_count}, {failing} → {new}`
+- Pass `item_retry_count` at the call site
+
+**REFACTOR** — failover threshold extracted as `FAILOVER_RETRY_THRESHOLD = 2`
