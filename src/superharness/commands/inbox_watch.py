@@ -636,6 +636,66 @@ def _auto_close_report_ready(project_dir: str) -> None:
             print(f"auto-close: failed for '{task_id}': {exc}", file=sys.stderr)
 
 
+def _auto_retry_failed(project_dir: str) -> None:
+    """Auto-retry failed inbox items that have retries remaining.
+
+    Runs when auto_retry: true in profile.yaml (or autonomy=autonomous).
+    Items with retry_count >= max_retries are left as failed — permanent
+    failures surface in the dashboard for operator review.
+    """
+    import yaml as _yaml
+    from superharness.engine.inbox import _inbox_lock
+
+    profile_file = os.path.join(project_dir, ".superharness", "profile.yaml")
+    profile: dict = {}
+    if os.path.isfile(profile_file):
+        try:
+            with open(profile_file, encoding="utf-8") as _f:
+                profile = _yaml.safe_load(_f.read()) or {}
+        except Exception:
+            return
+
+    auto_retry = profile.get("auto_retry", profile.get("autonomy") == "autonomous")
+    if not auto_retry:
+        return
+
+    inbox_file = os.path.join(project_dir, ".superharness", "inbox.yaml")
+    if not os.path.isfile(inbox_file):
+        return
+
+    try:
+        with _inbox_lock(inbox_file):
+            with open(inbox_file, encoding="utf-8") as _f:
+                items = _yaml.safe_load(_f.read()) or []
+
+            changed = False
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("status") != "failed":
+                    continue
+                retry_count = int(item.get("retry_count", 0) or 0)
+                max_retries = int(item.get("max_retries", 3) or 3)
+                if retry_count >= max_retries:
+                    # Exhausted — leave as failed, visible in dashboard
+                    continue
+                item["status"] = "pending"
+                item.pop("failed_at", None)
+                item.pop("failed_reason", None)
+                task_id = item.get("task", item.get("id", "?"))
+                print(
+                    f"auto-retry: re-queued '{task_id}' "
+                    f"(attempt {retry_count + 1}/{max_retries})"
+                )
+                changed = True
+
+            if changed:
+                with open(inbox_file, "w", encoding="utf-8") as _f:
+                    _yaml.dump(items, _f, default_flow_style=False, allow_unicode=True)
+    except Exception as exc:
+        print(f"auto-retry: error: {exc}", file=sys.stderr)
+
+
 def _check_ship_on_complete_tasks(project_dir: str) -> None:
     """For ship_on_complete tasks at report_ready with no PR URL, mark failed."""
     import yaml as _yaml
@@ -827,6 +887,12 @@ def _run_scripts(
         run_hooks("on_watcher_tick", {"project_dir": project_dir}, Path(project_dir))
     except Exception as e:
         print(f"Warning: on_watcher_tick hook failed: {e}", file=sys.stderr)
+
+    # Auto-retry failed inbox items that still have retries remaining
+    try:
+        _auto_retry_failed(project_dir)
+    except Exception as e:
+        print(f"Warning: auto_retry_failed failed: {e}", file=sys.stderr)
 
     # Auto-close report_ready tasks with tests_passed: true in their handoff
     try:

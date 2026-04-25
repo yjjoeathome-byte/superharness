@@ -61,3 +61,4 @@
 - 2026-04-25: fix(parity): heal_tasks_mismatched idempotency — normalize status/title to write-time values before sig comparison; fix test_parity_covers_handoffs to insert task before handoff (FK correctness)
 - 2026-04-25: fix(watcher): auto-heal parity on every drain cycle (F9); write-guard on .superharness/ perms; session-stop hook kills MCP children; model_router deep-merge + project override; model config tests R3
 - 2026-04-25: feat(watcher): auto-close report_ready tasks with tests_passed=true — full autonomous pipeline (todo→plan→approved→in_progress→done) with no manual intervention
+- 2026-04-25: feat(watcher): auto-retry failed inbox items with retries remaining — permanent failures (retry_count >= max_retries) surface in dashboard for operator review
