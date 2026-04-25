@@ -93,9 +93,19 @@ def heal_parity(
                 enqueued += _heal_tasks_db_to_yaml(conn, project_dir, now)
             if drift.only_in_yaml > 0:
                 enqueued += _heal_tasks_yaml_to_db(conn, project_dir, now)
+            if drift.mismatched > 0:
+                enqueued += _heal_tasks_mismatched(conn, project_dir, now)
         elif drift.table == "inbox":
             if drift.only_in_db > 0:
                 enqueued += _heal_inbox(conn, project_dir, now)
+            if drift.only_in_yaml > 0:
+                enqueued += _heal_inbox_yaml_to_db(conn, project_dir, now)
+        elif drift.table == "handoffs":
+            if drift.only_in_yaml > 0:
+                enqueued += _heal_handoffs_yaml_to_db(conn, project_dir, now)
+        elif drift.table == "failures":
+            if drift.only_in_yaml > 0:
+                enqueued += _heal_failures_yaml_to_db(conn, project_dir, now)
 
     return enqueued
 
@@ -158,8 +168,11 @@ def _check_tasks(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
     for tid in set(db_map) & set(yaml_map):
         db_r = db_map[tid]
         y = yaml_map[tid]
-        db_sig = _stable_hash(db_r["status"], db_r["owner"], db_r["title"])
-        y_sig = _stable_hash(y.get("status"), y.get("owner"), y.get("title"))
+        # Normalize: YAML status=None is semantically equivalent to "todo"
+        db_status = str(db_r["status"] or "todo")
+        y_status = str(y.get("status") or "todo")
+        db_sig = _stable_hash(db_status, db_r["owner"], db_r["title"])
+        y_sig = _stable_hash(y_status, y.get("owner"), y.get("title"))
         if db_sig != y_sig:
             mismatched += 1
 
@@ -187,7 +200,7 @@ def _check_inbox(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
         db_r = db_map[iid]
         y = yaml_map[iid]
         db_sig = _stable_hash(db_r["status"], db_r["target_agent"], db_r["task_id"])
-        y_sig = _stable_hash(y.get("status"), y.get("target_agent") or y.get("agent"), y.get("task_id") or y.get("task"))
+        y_sig = _stable_hash(y.get("status"), y.get("target_agent") or y.get("agent") or y.get("to"), y.get("task_id") or y.get("task"))
         if db_sig != y_sig:
             mismatched += 1
 
@@ -195,8 +208,19 @@ def _check_inbox(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
 
 
 def _check_handoffs(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
-    """Compare handoff files in .superharness/handoffs/ against SQLite handoffs rows."""
+    """Compare handoff files in .superharness/handoffs/ against SQLite handoffs rows.
+
+    Only considers YAML entries whose task_id exists in the tasks table — handoffs
+    referencing archived/deleted tasks are expected to be YAML-only and are excluded
+    from the drift count to avoid permanent false positives.
+    """
     handoffs_dir = os.path.join(project_dir, ".superharness", "handoffs")
+
+    try:
+        known_task_ids = {r[0] for r in conn.execute("SELECT id FROM tasks").fetchall()}
+    except sqlite3.Error:
+        known_task_ids = set()
+
     yaml_keys: set[tuple[str, str]] = set()
     if os.path.isdir(handoffs_dir):
         for fname in os.listdir(handoffs_dir):
@@ -209,15 +233,18 @@ def _check_handoffs(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
                 if isinstance(h, dict):
                     task_id = str(h.get("task_id") or h.get("task") or "")
                     date = str(h.get("date") or "")
-                    if task_id:
+                    if task_id and task_id in known_task_ids:
                         yaml_keys.add((task_id, date))
             except Exception as exc:
                 logger.debug("parity handoffs: could not parse %s: %s", fname, exc)
 
     try:
+        # Only consider DB entries for tasks that currently exist — orphaned handoffs
+        # (whose tasks were archived) are expected and excluded from drift counting.
         db_keys = {
             (r[0], r[1])
             for r in conn.execute("SELECT task_id, created_at FROM handoffs").fetchall()
+            if r[0] in known_task_ids
         }
     except sqlite3.Error as exc:
         logger.warning("parity handoffs: db read failed: %s", exc)
@@ -431,4 +458,210 @@ def _heal_inbox(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
                 count += 1
             except StateError as exc:
                 logger.warning("heal_inbox: enqueue failed for %s: %s", row["id"], exc)
+    return count
+
+
+def _heal_tasks_mismatched(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
+    """Update SQLite task rows whose status/owner/title differ from YAML (YAML is authoritative)."""
+    contract_path = os.path.join(project_dir, ".superharness", "contract.yaml")
+    yaml_tasks = {
+        t["id"]: t for t in _load_yaml_list(contract_path, include_subtasks=True) if "id" in t
+    }
+    try:
+        db_rows = conn.execute("SELECT id, status, owner, title FROM tasks").fetchall()
+    except sqlite3.Error as exc:
+        logger.warning("heal_tasks_mismatched: db read failed: %s", exc)
+        return 0
+
+    count = 0
+    for row in db_rows:
+        tid = row["id"]
+        if tid not in yaml_tasks:
+            continue
+        y = yaml_tasks[tid]
+        # Normalize using the same write-time values to ensure idempotency
+        db_status_n = str(row["status"] or "todo")
+        y_status_n = str(y.get("status") or "todo")
+        y_title_n = str(y.get("title") or tid)
+        db_sig = _stable_hash(db_status_n, row["owner"], row["title"])
+        y_sig = _stable_hash(y_status_n, y.get("owner"), y_title_n)
+        if db_sig == y_sig:
+            continue
+        try:
+            conn.execute(
+                "UPDATE tasks SET status=?, owner=?, title=? WHERE id=?",
+                (y_status_n, y.get("owner"), y_title_n, tid),
+            )
+            conn.commit()
+            count += 1
+        except sqlite3.Error as exc:
+            logger.warning("heal_tasks_mismatched: update failed for %s: %s", tid, exc)
+    return count
+
+
+def _heal_inbox_yaml_to_db(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
+    """Insert inbox items found in YAML but missing from SQLite."""
+    inbox_path = os.path.join(project_dir, ".superharness", "inbox.yaml")
+    yaml_items = _load_yaml_list(inbox_path)
+    try:
+        db_ids = {r[0] for r in conn.execute("SELECT id FROM inbox").fetchall()}
+    except sqlite3.Error as exc:
+        logger.warning("heal_inbox_yaml_to_db: db read failed: %s", exc)
+        return 0
+
+    count = 0
+    for item in yaml_items:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("id") or "")
+        if not item_id or item_id in db_ids:
+            continue
+        try:
+            conn.execute(
+                """INSERT OR IGNORE INTO inbox
+                   (id, task_id, target_agent, status, priority, max_retries, project_path, plan_only, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    item_id,
+                    str(item.get("task") or item.get("task_id") or ""),
+                    str(item.get("to") or item.get("target_agent") or ""),
+                    str(item.get("status") or "pending"),
+                    int(item.get("priority") or 2),
+                    int(item.get("max_retries") or 3),
+                    str(item.get("project") or item.get("project_path") or project_dir),
+                    1 if item.get("plan_only") else 0,
+                    str(item.get("created_at") or now),
+                ),
+            )
+            conn.commit()
+            count += 1
+        except sqlite3.Error as exc:
+            logger.warning("heal_inbox_yaml_to_db: insert failed for %s: %s", item_id, exc)
+    return count
+
+
+def _heal_handoffs_yaml_to_db(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
+    """Import handoff YAML files into SQLite for rows not yet recorded there.
+
+    Key used for dedup: (task_id, date) — must match what _check_handoffs computes.
+    Files without a 'date' field use empty-string key, matching the parity checker.
+    """
+    handoffs_dir = os.path.join(project_dir, ".superharness", "handoffs")
+    if not os.path.isdir(handoffs_dir):
+        return 0
+
+    try:
+        db_keys = {
+            (r[0], r[1])
+            for r in conn.execute("SELECT task_id, created_at FROM handoffs").fetchall()
+        }
+    except sqlite3.Error as exc:
+        logger.warning("heal_handoffs_yaml_to_db: db read failed: %s", exc)
+        return 0
+
+    # Pre-fetch task_ids that exist in SQLite so we can skip orphaned handoffs.
+    try:
+        existing_task_ids = {r[0] for r in conn.execute("SELECT id FROM tasks").fetchall()}
+    except sqlite3.Error:
+        existing_task_ids = set()
+
+    count = 0
+    for fname in os.listdir(handoffs_dir):
+        if not fname.endswith(".yaml"):
+            continue
+        fpath = os.path.join(handoffs_dir, fname)
+        try:
+            with open(fpath, encoding="utf-8") as f:
+                h = yaml.safe_load(f)
+            if not isinstance(h, dict):
+                continue
+            task_id = str(h.get("task_id") or h.get("task") or "")
+            # Use same key logic as _check_handoffs: date only, no timestamp fallback
+            date = str(h.get("date") or "")
+            if not task_id:
+                continue
+            if (task_id, date) in db_keys:
+                continue
+            # Skip handoffs whose task_id doesn't exist — would violate FK constraint
+            if task_id not in existing_task_ids:
+                continue
+            conn.execute(
+                """INSERT OR IGNORE INTO handoffs
+                   (task_id, phase, status, from_agent, to_agent, content, metadata, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    task_id,
+                    str(h.get("phase") or "report"),
+                    str(h.get("status") or ""),
+                    h.get("from"),
+                    str(h.get("to") or ""),
+                    None,
+                    "{}",
+                    date,  # use date as-is (even empty string) to match parity checker key
+                ),
+            )
+            conn.commit()
+            db_keys.add((task_id, date))
+            count += 1
+        except Exception as exc:
+            logger.debug("heal_handoffs_yaml_to_db: skipped %s: %s", fname, exc)
+    return count
+
+
+def _heal_failures_yaml_to_db(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
+    """Import failures.yaml entries into SQLite for rows not yet recorded there."""
+    failures_path = os.path.join(project_dir, ".superharness", "failures.yaml")
+    if not os.path.exists(failures_path):
+        return 0
+
+    try:
+        with open(failures_path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        entries = []
+        if isinstance(data, dict):
+            entries = data.get("failures") or []
+        elif isinstance(data, list):
+            entries = data
+    except Exception as exc:
+        logger.warning("heal_failures_yaml_to_db: could not parse failures.yaml: %s", exc)
+        return 0
+
+    try:
+        db_keys = {
+            (str(r[0] or ""), str(r[1] or ""), str(r[2] or ""))
+            for r in conn.execute("SELECT task_id, agent, created_at FROM failures").fetchall()
+        }
+    except sqlite3.Error as exc:
+        logger.warning("heal_failures_yaml_to_db: db read failed: %s", exc)
+        return 0
+
+    count = 0
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        task_id = str(entry.get("task") or entry.get("task_id") or "")
+        agent = str(entry.get("agent") or "")
+        date = str(entry.get("date") or entry.get("created_at") or "")
+        if not task_id:
+            continue
+        if (task_id, agent, date) in db_keys:
+            continue
+        try:
+            conn.execute(
+                """INSERT OR IGNORE INTO failures
+                   (task_id, agent, pattern, error_snippet, created_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (
+                    task_id,
+                    agent,
+                    str(entry.get("pattern") or entry.get("patterns") or ""),
+                    str(entry.get("error_snippet") or entry.get("error") or ""),
+                    date,
+                ),
+            )
+            conn.commit()
+            db_keys.add((task_id, agent, date))
+            count += 1
+        except sqlite3.Error as exc:
+            logger.debug("heal_failures_yaml_to_db: insert failed: %s", exc)
     return count

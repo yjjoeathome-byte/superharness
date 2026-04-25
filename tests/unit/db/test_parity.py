@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import yaml
+from unittest.mock import patch, MagicMock
 
 from superharness.engine import parity, tasks_dao
 from superharness.engine.tasks_dao import TaskRow
@@ -92,6 +93,10 @@ def test_parity_covers_handoffs(db_conn, tmp_path):
     project_dir = str(tmp_path)
     handoffs_dir = sh_dir / "handoffs"
     handoffs_dir.mkdir()
+
+    # Task must exist in DB (handoffs FK-reference tasks)
+    tasks_dao.upsert(db_conn, _task("t1"))
+    (sh_dir / "contract.yaml").write_text(yaml.dump({"tasks": [{"id": "t1", "title": "T"}]}))
 
     # Write a handoff file (YAML-only, no DB row)
     (handoffs_dir / "plan-t1-20260101.yaml").write_text(
@@ -187,7 +192,8 @@ def test_heal_parity_is_idempotent(db_conn, tmp_path):
 
     tasks_dao.upsert(db_conn, _task("t1"))
     tasks_dao.upsert(db_conn, _task("t2"))
-    (sh_dir / "contract.yaml").write_text(yaml.dump({"tasks": [{"id": "t1"}]}))
+    # Use explicit title/status matching the DB row to avoid triggering mismatched drift
+    (sh_dir / "contract.yaml").write_text(yaml.dump({"tasks": [{"id": "t1", "title": "T", "status": "todo"}]}))
 
     report = parity.check_parity(db_conn, project_dir)
     first = parity.heal_parity(db_conn, project_dir, report)
@@ -295,3 +301,26 @@ def test_parity_clean_after_orchestrator_subtask_normalisation(db_conn, tmp_path
     assert task_drift.mismatched == 0, (
         "Subtask normalisation must keep YAML and SQLite hashes aligned"
     )
+
+
+# F9: _sqlite_tick calls heal_parity after drain when drift is present
+def test_sqlite_tick_heals_parity_after_drain(tmp_path):
+    """_sqlite_tick must call parity.heal_parity when check_parity returns unhealthy."""
+    sh_dir = tmp_path / ".superharness"
+    sh_dir.mkdir()
+    (sh_dir / "contract.yaml").write_text(yaml.dump({"tasks": []}))
+    (sh_dir / "failures.yaml").write_text(yaml.dump({"failures": []}))
+    (sh_dir / "decisions.yaml").write_text(yaml.dump({"decisions": []}))
+    (sh_dir / "handoffs").mkdir()
+
+    from superharness.commands.inbox_watch import _sqlite_tick
+
+    unhealthy_report = MagicMock()
+    unhealthy_report.healthy = False
+
+    with patch("superharness.engine.parity.check_parity", return_value=unhealthy_report) as mock_check, \
+         patch("superharness.engine.parity.heal_parity", return_value=1) as mock_heal:
+        _sqlite_tick(str(tmp_path), "2026-01-01T00:00:00Z")
+
+    mock_check.assert_called_once()
+    mock_heal.assert_called_once()

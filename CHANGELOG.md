@@ -58,3 +58,4 @@
 - 2026-04-25: fix(parity): close Gate 2 blockers B1-B5 and findings F6-F7 — parity covers handoffs/failures/decisions, subtask flattening in YAML+SQLite sync, heal_parity idempotency dedup, YAML-to-SQLite healing, doctor parity wiring, mismatched field detection, FK check
 - 2026-04-25: fix(parity): Gate 2 review-found regressions — doctor checked wrong sqlite filename (state.sqlite vs state.sqlite3, dead-code), orchestrator subtasks lacked status field causing F6 mismatched drift, no CLI surface for heal_parity. Added shux heal-parity command.
 - 2026-04-25: fix(dashboard): Option A YAML fallbacks — /api/status, /api/board, /api/review-queue and task_report/task_instructions read from YAML when SQLite tables are empty; all 117 test_monitor_ui tests pass
+- 2026-04-25: fix(parity): heal_tasks_mismatched idempotency — normalize status/title to write-time values before sig comparison; fix test_parity_covers_handoffs to insert task before handoff (FK correctness)
