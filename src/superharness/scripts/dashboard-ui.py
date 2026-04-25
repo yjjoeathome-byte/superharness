@@ -321,8 +321,9 @@ def task_instructions(project_dir: Path, task_id: str) -> str:
     # Get task title and criteria from SQLite
     task_title = task_id
     criteria = []
-    
+
     conn = db.get_connection(str(project_dir))
+    db.init_db(conn)
     try:
         data = dashboard_presenter.get_task_instructions_data(conn, task_id)
         if data:
@@ -330,6 +331,22 @@ def task_instructions(project_dir: Path, task_id: str) -> str:
             criteria = data["acceptance_criteria"]
     finally:
         conn.close()
+
+    # YAML fallback when SQLite has no data
+    if task_title == task_id:
+        try:
+            import yaml as _yaml_instr
+            _cf = project_dir / ".superharness" / "contract.yaml"
+            if _cf.exists():
+                _doc = _yaml_instr.safe_load(_cf.read_text(encoding="utf-8", errors="replace")) or {}
+                for _t in _doc.get("tasks") or []:
+                    if isinstance(_t, dict) and str(_t.get("id", "")) == task_id:
+                        task_title = str(_t.get("title", task_id))
+                        _crit = _t.get("criteria") or _t.get("acceptance_criteria") or []
+                        criteria = [_crit] if isinstance(_crit, str) else list(_crit)
+                        break
+        except Exception:
+            pass
 
     # Try to find matching iteration section in plan docs
     plan_section = ""
@@ -430,12 +447,34 @@ def task_report(project_dir: Path, task_id: str, agent: str) -> dict:
 
     # 1. Contract task — full data from SQLite
     conn = db.get_connection(str(project_dir))
+    db.init_db(conn)
     try:
         data = dashboard_presenter.get_task_report_data(conn, task_id)
         if data:
             result.update(data)
     finally:
         conn.close()
+
+    # YAML fallback when SQLite has no task data
+    if "contract_status" not in result:
+        try:
+            import yaml as _yaml_report
+            _cf = harness / "contract.yaml"
+            if _cf.exists():
+                _doc = _yaml_report.safe_load(_cf.read_text(encoding="utf-8", errors="replace")) or {}
+                for _t in _doc.get("tasks") or []:
+                    if isinstance(_t, dict) and str(_t.get("id", "")) == task_id:
+                        result["contract_status"] = str(_t.get("status", "todo"))
+                        result["contract_title"] = str(_t.get("title", ""))
+                        result["contract_owner"] = str(_t.get("owner", ""))
+                        result["contract_summary"] = str(_t.get("summary", "") or "")
+                        result["blocked_by"] = _t.get("blocked_by") or []
+                        result["acceptance_criteria"] = _t.get("criteria") or _t.get("acceptance_criteria") or []
+                        result["test_types"] = _t.get("test_types") or []
+                        result["tdd"] = _t.get("tdd") or {}
+                        break
+        except Exception:
+            pass
 
     # 1b. Launcher log — extract Model / Effort / Via written at dispatch time
     launcher_log_dir = harness / "launcher-logs"
@@ -1458,7 +1497,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _db_conn(self) -> sqlite3.Connection:
         """Get a thread-local database connection."""
-        return db.get_connection(str(self.project_dir))
+        conn = db.get_connection(str(self.project_dir))
+        db.init_db(conn)
+        return conn
 
     def _set_common_headers(self, content_type: str, body_len: int) -> None:
         self.send_header("Content-Type", content_type)
@@ -2086,6 +2127,43 @@ class Handler(BaseHTTPRequestHandler):
             }
             # Add all snapshot fields (contract_tasks, board_columns, activity_feed, etc.)
             result.update(snapshot)
+
+            # YAML overrides: always use YAML for contract_id (monkeypatch-friendly)
+            _contract_file = self.project_dir / ".superharness" / "contract.yaml"
+            result["contract_id"] = contract_id(_contract_file)
+
+            # YAML fallback: fill board/review/inbox when SQLite tables are empty
+            if not snapshot.get("contract_tasks"):
+                _bv = board_view(_contract_file)
+                result["board_columns"] = _bv["columns"]
+                _rq_full = review_queue(_contract_file)
+                result["review_queue"] = _rq_full
+                result["review_queue_count"] = len(_bv["review_queue"])
+            if not snapshot.get("inbox_items"):
+                _inbox_file = self.project_dir / ".superharness" / "inbox.yaml"
+                _items = inbox_items(_inbox_file)
+                result["active_inbox_tasks"] = [
+                    i.get("task", i.get("id", "")) for i in _items
+                    if i.get("status") in ("pending", "launched", "running")
+                ]
+                result["done_inbox_tasks"] = [
+                    i.get("task", i.get("id", "")) for i in _items
+                    if i.get("status") == "done"
+                ]
+                _counts: dict = {}
+                for _i in _items:
+                    _st = _i.get("status", "")
+                    _counts[_st] = _counts.get(_st, 0) + 1
+                result["inbox_counts"] = _counts
+            if not result.get("ledger_tail"):
+                _ledger_file = self.project_dir / ".superharness" / "ledger.md"
+                if _ledger_file.exists():
+                    try:
+                        _lines = [ln.strip() for ln in _ledger_file.read_text(errors="replace").splitlines() if ln.strip() and not ln.strip().startswith("Append-only")]
+                        result["ledger_tail"] = _lines[-18:]
+                    except Exception:
+                        pass
+
             self._json(result)
             return
 
@@ -2191,35 +2269,28 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if p == "/api/board":
-            conn = self._db_conn()
-            try:
-                snapshot = dashboard_presenter.get_dashboard_status_snapshot(conn, str(self.project_dir))
-            finally:
-                conn.close()
-                
+            _contract_file = self.project_dir / ".superharness" / "contract.yaml"
+            _board = board_tasks(_contract_file)
+            _rq = review_queue(_contract_file)
             agent_health = _agent_status_health(self.project_dir)
             self._json({
                 # New fields
-                "board": snapshot["board_columns"],
-                "review_queue": snapshot["review_queue"],
+                "board": _board,
+                "review_queue": _rq,
                 "agent_health": agent_health,
                 "budget": budget_signals(self.project_dir),
                 # Legacy fields
-                "columns": snapshot["board_columns"],
-                "totals": {k: len(v) for k, v in snapshot["board_columns"].items()},
+                "columns": _board,
+                "totals": {k: len(v) for k, v in _board.items()},
                 "agent_status": agent_health,
                 "now_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             })
             return
 
         if p == "/api/review-queue":
-            conn = self._db_conn()
-            try:
-                snapshot = dashboard_presenter.get_dashboard_status_snapshot(conn, str(self.project_dir))
-            finally:
-                conn.close()
+            _contract_file = self.project_dir / ".superharness" / "contract.yaml"
             self._json({
-                "queue": snapshot["review_queue"],
+                "queue": review_queue(_contract_file),
                 "now_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             })
             return
