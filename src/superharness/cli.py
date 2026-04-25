@@ -134,6 +134,7 @@ _cmd("notify-desktop",  "Send native desktop notification.",            module="
 _cmd("recap",           "What happened in the last N hours.",           module="superharness.commands.recap")
 _cmd("recover",         "Recover stale launched items.",             module="superharness.commands.inbox_recover")
 _cmd("doctor",          "Check local setup and project health.",     module="superharness.commands.doctor")
+_cmd("heal-parity",     "Heal drift between SQLite state and YAML.", module="superharness.commands.heal_parity")
 _cmd("uninstall",       "Remove system-level artifacts.",            module="superharness.commands.uninstall")
 _cmd("status",          "Show watcher and inbox health summary.",    module="superharness.commands.status")
 _cmd("notify",          "Send alerts for watcher/retry issues.",     module="superharness.commands.notify")

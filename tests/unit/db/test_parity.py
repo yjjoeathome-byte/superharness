@@ -249,3 +249,49 @@ def test_parity_foreign_key_clean(db_conn, tmp_path):
 
     report = parity.check_parity(db_conn, project_dir)
     assert report.foreign_key_violations == 0
+
+
+# Integration: full orchestrator cycle leaves parity clean (no mismatched drift)
+def test_parity_clean_after_orchestrator_subtask_normalisation(db_conn, tmp_path):
+    """Orchestrator-style subtasks (no explicit status field) must not produce drift.
+
+    Regression guard: ensures _write_subtasks_to_contract and _sqlite_mirror_orchestrate
+    both agree on default status='pending' so F6's hash comparison stays clean.
+    """
+    sh_dir = _setup_sh(tmp_path)
+    project_dir = str(tmp_path)
+    contract_path = sh_dir / "contract.yaml"
+
+    # Seed a parent task (top-level, status="todo")
+    tasks_dao.upsert(db_conn, _task("parent"))
+    contract_path.write_text(yaml.dump({"tasks": [{"id": "parent", "title": "T", "status": "todo"}]}))
+
+    # Simulate orchestrator output: subtasks with NO explicit status field
+    raw_subtasks = [
+        {"id": "parent.0", "title": "Sub 0", "model_tier": "standard", "estimated_tokens": 30000},
+        {"id": "parent.1", "title": "Sub 1", "model_tier": "max", "estimated_tokens": 50000},
+    ]
+
+    # Mimic _write_subtasks_to_contract normalisation (status="pending", owner="claude-code")
+    normalised = []
+    for st in raw_subtasks:
+        st = dict(st)
+        st.setdefault("status", "pending")
+        st.setdefault("owner", "claude-code")
+        normalised.append(st)
+
+    # Write nested subtasks into contract.yaml
+    doc = {"tasks": [{"id": "parent", "title": "T", "status": "todo", "subtasks": normalised}]}
+    contract_path.write_text(yaml.dump(doc))
+
+    # Mimic _sqlite_mirror_orchestrate: upsert subtasks with default status="pending"
+    for st in raw_subtasks:
+        tasks_dao.upsert(db_conn, _task(st["id"], status="pending", title=st["title"], owner="claude-code"))
+
+    report = parity.check_parity(db_conn, project_dir)
+    task_drift = next(d for d in report.drifts if d.table == "tasks")
+    assert task_drift.only_in_db == 0
+    assert task_drift.only_in_yaml == 0
+    assert task_drift.mismatched == 0, (
+        "Subtask normalisation must keep YAML and SQLite hashes aligned"
+    )

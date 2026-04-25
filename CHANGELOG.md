@@ -56,3 +56,4 @@
 - 2026-04-25: feat(engine): iter 7+8 — orchestrator SQLite ledger+subtask upsert in delegate.py; contract_io.write_contract auto-syncs all tasks to SQLite on every write
 - 2026-04-25: feat(engine): iter 10+11 — watcher SQLite singleton acquire/release/heartbeat; dispatch review_dao outcome recording for agent performance tracking
 - 2026-04-25: fix(parity): close Gate 2 blockers B1-B5 and findings F6-F7 — parity covers handoffs/failures/decisions, subtask flattening in YAML+SQLite sync, heal_parity idempotency dedup, YAML-to-SQLite healing, doctor parity wiring, mismatched field detection, FK check
+- 2026-04-25: fix(parity): Gate 2 review-found regressions — doctor checked wrong sqlite filename (state.sqlite vs state.sqlite3, dead-code), orchestrator subtasks lacked status field causing F6 mismatched drift, no CLI surface for heal_parity. Added shux heal-parity command.

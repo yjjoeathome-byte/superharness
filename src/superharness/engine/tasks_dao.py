@@ -4,6 +4,7 @@ import sqlite3
 import json
 from dataclasses import dataclass, asdict
 from typing import Any, cast
+from collections import defaultdict
 
 from superharness.engine.state_errors import StateError, ConcurrencyError
 
@@ -104,7 +105,23 @@ def get_all(
     
     query += " ORDER BY created_at ASC"
     cursor = conn.execute(query, params)
-    return [_row_to_task(conn, row) for row in cursor.fetchall()]
+    rows = cursor.fetchall()
+    
+    # Optimized: Fetch all dependencies for these tasks in one query
+    if not rows:
+        return []
+        
+    task_ids = [r["id"] for r in rows]
+    placeholders = ",".join(["?" for _ in task_ids])
+    dep_cursor = conn.execute(
+        f"SELECT dependent_task_id, prerequisite_task_id FROM task_dependencies WHERE dependent_task_id IN ({placeholders})",
+        task_ids
+    )
+    deps_map = defaultdict(list)
+    for dep_row in dep_cursor.fetchall():
+        deps_map[dep_row[0]].append(dep_row[1])
+        
+    return [_row_to_task(conn, row, deps_map[row["id"]]) for row in rows]
 
 def update(
     conn: sqlite3.Connection,
@@ -172,8 +189,6 @@ def get_unblocked(
     status_filter: list[str] | None = None,
 ) -> list[TaskRow]:
     """Get tasks whose prerequisites are all 'done'."""
-    # A task is unblocked if there are no rows in task_dependencies 
-    # where the prerequisite task is NOT done.
     query = """
         SELECT * FROM tasks t
         WHERE NOT EXISTS (
@@ -188,15 +203,30 @@ def get_unblocked(
         params.extend(status_filter)
         
     cursor = conn.execute(query, params)
-    return [_row_to_task(conn, row) for row in cursor.fetchall()]
-
-def _row_to_task(conn: sqlite3.Connection, row: sqlite3.Row) -> TaskRow:
-    task_id = row["id"]
-    cursor = conn.execute(
-        "SELECT prerequisite_task_id FROM task_dependencies WHERE dependent_task_id = ?",
-        (task_id,)
+    rows = cursor.fetchall()
+    if not rows:
+        return []
+        
+    task_ids = [r["id"] for r in rows]
+    placeholders = ",".join(["?" for _ in task_ids])
+    dep_cursor = conn.execute(
+        f"SELECT dependent_task_id, prerequisite_task_id FROM task_dependencies WHERE dependent_task_id IN ({placeholders})",
+        task_ids
     )
-    blocked_by = [r[0] for r in cursor.fetchall()]
+    deps_map = defaultdict(list)
+    for dep_row in dep_cursor.fetchall():
+        deps_map[dep_row[0]].append(dep_row[1])
+
+    return [_row_to_task(conn, row, deps_map[row["id"]]) for row in rows]
+
+def _row_to_task(conn: sqlite3.Connection, row: sqlite3.Row, blocked_by: list[str] | None = None) -> TaskRow:
+    if blocked_by is None:
+        task_id = row["id"]
+        cursor = conn.execute(
+            "SELECT prerequisite_task_id FROM task_dependencies WHERE dependent_task_id = ?",
+            (task_id,)
+        )
+        blocked_by = [r[0] for r in cursor.fetchall()]
     
     return TaskRow(
         id=row["id"],
