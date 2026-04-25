@@ -24,7 +24,7 @@ tasks:
     owner: gemini-cli
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit]
     blocked_by: []
@@ -68,7 +68,7 @@ tasks:
     owner: gemini-cli
     status: todo
     effort: high
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit, integration]
     blocked_by: [sqlite-1-schema]
@@ -112,7 +112,7 @@ tasks:
     owner: gemini-cli
     status: todo
     effort: high
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit]
     blocked_by: [sqlite-2-migration]
@@ -152,7 +152,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: none
     test_types: [review]
     blocked_by: [sqlite-3-daos]
@@ -186,7 +186,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: high
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit, integration]
     blocked_by: [sqlite-review-1-schema-dao]
@@ -227,7 +227,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: high
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit, integration]
     blocked_by: [sqlite-4-dualwrite]
@@ -268,7 +268,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: none
     test_types: [review]
     blocked_by: [sqlite-5-parity]
@@ -298,7 +298,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: xhigh
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit, integration]
     blocked_by: [sqlite-review-2-parity]
@@ -332,7 +332,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: high
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [integration, e2e]
     blocked_by: [sqlite-6-cli-port]
@@ -360,7 +360,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: none
     test_types: [review]
     blocked_by: [sqlite-7-stress-rollback]
@@ -392,7 +392,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit, integration]
     blocked_by: [sqlite-review-3-cutover-ready]
@@ -417,7 +417,7 @@ tasks:
     owner: gemini-cli
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit, integration]
     blocked_by: [sqlite-8-read-cutover]
@@ -440,7 +440,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [integration]
     blocked_by: [sqlite-9-dashboard]
@@ -466,7 +466,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: tdd
     test_types: [unit]
     blocked_by: [sqlite-10-yaml-archival]
@@ -496,7 +496,7 @@ tasks:
     owner: claude-code
     status: todo
     effort: medium
-    project_path: /Users/airm2max/DevOpsSec/superharness
+    project_path: <project-root>
     development_method: none
     test_types: [review]
     blocked_by: [sqlite-11-phi4-disposition]

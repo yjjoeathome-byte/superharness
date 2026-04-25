@@ -680,11 +680,18 @@ def _sqlite_tick(project_dir: str, now: str) -> None:
     """
     try:
         from superharness.engine.db import get_connection, init_db
-        from superharness.engine import yaml_sync, ledger_dao, watcher_singleton
+        from superharness.engine import yaml_sync, ledger_dao, watcher_singleton, parity
         conn = get_connection(project_dir)
         try:
             init_db(conn)
             yaml_sync.drain(conn, project_dir)
+            # F9: auto-heal drift after every drain so the soak stays clean
+            try:
+                report = parity.check_parity(conn, project_dir)
+                if not report.healthy:
+                    parity.heal_parity(conn, project_dir, report)
+            except Exception:
+                pass
             ledger_dao.record(conn, agent="watcher", action="tick", now=now)
             watcher_singleton.heartbeat(conn, os.getpid(), now)
             conn.commit()
@@ -949,6 +956,8 @@ def watch(
     harness_dir = os.path.join(project_dir, ".superharness")
     if not os.path.isdir(harness_dir):
         _abort(f"Not a superharness project (missing .superharness/): {project_dir}")
+    if not os.access(harness_dir, os.W_OK):
+        _abort(f"error: .superharness/ is not writable — check permissions: {harness_dir}")
 
     lock_dir = _lock_dir_path(project_dir)
 

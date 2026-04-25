@@ -52,7 +52,7 @@ Paste this into a Gemini 3 session with the repo as the working directory.
 ````
 Implement iterations 1, 2, and 3 of the SQLite ledger migration for superharness.
 
-Repo: /Users/airm2max/DevOpsSec/superharness
+Repo: <project-root>
 Branch: feat/sqlite-ledger-migration (already created from main — use it, do not create a new one)
 
 READ FIRST, in this order, before any code:
@@ -110,7 +110,7 @@ Paste this into a fresh Claude Code session on Sonnet 4.6.
 ````
 Continue the SQLite ledger migration for superharness. You are implementing iterations 4, 5, 6, 7, 8, 10, and 11 (iteration 9 belongs to Gemini).
 
-Repo: /Users/airm2max/DevOpsSec/superharness
+Repo: <project-root>
 Branch: feat/sqlite-ledger-migration (Gemini's iter 1-3 must already be committed here and the review gate must have passed)
 
 READ FIRST, in this order:
