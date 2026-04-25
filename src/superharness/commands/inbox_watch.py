@@ -545,6 +545,97 @@ def _find_pr_url_in_handoff(handoff_dir: str, task_id: str) -> str | None:
     return None
 
 
+def _auto_close_report_ready(project_dir: str) -> None:
+    """Auto-close report_ready tasks whose latest report handoff has tests_passed: true.
+
+    Only runs when auto_close: true in profile.yaml (defaults to autonomy=autonomous).
+    Calls close_task(skip_verify=True) with actor='watcher'.
+    """
+    import glob
+    import yaml as _yaml
+
+    profile_file = os.path.join(project_dir, ".superharness", "profile.yaml")
+    profile: dict = {}
+    if os.path.isfile(profile_file):
+        try:
+            with open(profile_file, encoding="utf-8") as _f:
+                profile = _yaml.safe_load(_f.read()) or {}
+        except Exception:
+            return
+
+    # Require explicit opt-in OR autonomy=autonomous
+    auto_close = profile.get("auto_close", profile.get("autonomy") == "autonomous")
+    if not auto_close:
+        return
+
+    contract_file = os.path.join(project_dir, ".superharness", "contract.yaml")
+    if not os.path.isfile(contract_file):
+        return
+
+    try:
+        with open(contract_file, encoding="utf-8") as _f:
+            doc = _yaml.safe_load(_f.read()) or {}
+    except Exception:
+        return
+
+    handoffs_dir = os.path.join(project_dir, ".superharness", "handoffs")
+    tasks = doc.get("tasks") or []
+
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        if str(task.get("status", "")) != "report_ready":
+            continue
+        task_id = str(task.get("id", ""))
+        if not task_id:
+            continue
+
+        # Find the latest report handoff for this task
+        pattern = os.path.join(handoffs_dir, f"*{task_id}*report*")
+        candidates = sorted(glob.glob(pattern), reverse=True)
+        # Also check phase=report handoffs not named with "report"
+        pattern2 = os.path.join(handoffs_dir, f"*{task_id}*.yaml")
+        for path in sorted(glob.glob(pattern2), reverse=True):
+            if path not in candidates:
+                candidates.append(path)
+
+        handoff: dict = {}
+        for path in candidates:
+            try:
+                with open(path, encoding="utf-8") as _f:
+                    h = _yaml.safe_load(_f.read()) or {}
+                if str(h.get("task", "")) == task_id and h.get("phase") == "report":
+                    handoff = h
+                    break
+            except Exception:
+                continue
+
+        if not handoff:
+            continue
+        if not handoff.get("tests_passed"):
+            continue
+
+        # All gates passed — auto-close
+        try:
+            from superharness.commands.close import close_task
+            summary = str(handoff.get("outcome") or "Auto-closed by watcher: tests_passed=true")
+            summary = summary.split("\n")[0][:120]
+            actor = str(task.get("owner") or "owner")
+            rc = close_task(
+                contract_file=contract_file,
+                task_id=task_id,
+                actor=actor,
+                summary=summary,
+                skip_verify=True,
+            )
+            if rc == 0:
+                print(f"auto-close: closed '{task_id}' (tests_passed=true, actor={actor})")
+            else:
+                print(f"auto-close: close_task returned {rc} for '{task_id}'", file=sys.stderr)
+        except Exception as exc:
+            print(f"auto-close: failed for '{task_id}': {exc}", file=sys.stderr)
+
+
 def _check_ship_on_complete_tasks(project_dir: str) -> None:
     """For ship_on_complete tasks at report_ready with no PR URL, mark failed."""
     import yaml as _yaml
@@ -736,6 +827,12 @@ def _run_scripts(
         run_hooks("on_watcher_tick", {"project_dir": project_dir}, Path(project_dir))
     except Exception as e:
         print(f"Warning: on_watcher_tick hook failed: {e}", file=sys.stderr)
+
+    # Auto-close report_ready tasks with tests_passed: true in their handoff
+    try:
+        _auto_close_report_ready(project_dir)
+    except Exception as e:
+        print(f"Warning: auto_close_report_ready failed: {e}", file=sys.stderr)
 
     # ship_on_complete guard: mark failed when report_ready has no PR URL
     try:

@@ -60,3 +60,4 @@
 - 2026-04-25: fix(dashboard): Option A YAML fallbacks — /api/status, /api/board, /api/review-queue and task_report/task_instructions read from YAML when SQLite tables are empty; all 117 test_monitor_ui tests pass
 - 2026-04-25: fix(parity): heal_tasks_mismatched idempotency — normalize status/title to write-time values before sig comparison; fix test_parity_covers_handoffs to insert task before handoff (FK correctness)
 - 2026-04-25: fix(watcher): auto-heal parity on every drain cycle (F9); write-guard on .superharness/ perms; session-stop hook kills MCP children; model_router deep-merge + project override; model config tests R3
+- 2026-04-25: feat(watcher): auto-close report_ready tasks with tests_passed=true — full autonomous pipeline (todo→plan→approved→in_progress→done) with no manual intervention
