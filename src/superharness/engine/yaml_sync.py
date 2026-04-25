@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 _OP_HANDLERS: dict[str, str] = {
     "upsert_task": "_apply_upsert_task",
     "update_inbox": "_apply_update_inbox",
+    "enqueue_inbox": "_apply_enqueue_inbox",
+    "update_task_status": "_apply_update_task_status",
     "append_handoff": "_apply_append_handoff",
     "record_failure": "_apply_record_failure",
     "record_decision": "_apply_record_decision",
@@ -125,6 +127,8 @@ def _dispatch(op_type: str, project_dir: str, payload: dict) -> None:
     handlers = {
         "upsert_task": _apply_upsert_task,
         "update_inbox": _apply_update_inbox,
+        "enqueue_inbox": _apply_enqueue_inbox,
+        "update_task_status": _apply_update_task_status,
         "append_handoff": _apply_append_handoff,
         "record_failure": _apply_record_failure,
         "record_decision": _apply_record_decision,
@@ -160,6 +164,39 @@ def _load_yaml(path: str) -> object:
         return yaml.safe_load(f)
 
 
+def _apply_enqueue_inbox(project_dir: str, payload: dict) -> None:
+    """Append a new inbox item to inbox.yaml (idempotent on id)."""
+    from superharness.engine.inbox import _inbox_lock
+    inbox_path = os.path.join(project_dir, ".superharness", "inbox.yaml")
+    with _inbox_lock(inbox_path):
+        items = _load_yaml(inbox_path)
+        if not isinstance(items, list):
+            items = []
+        existing_ids = {str(i.get("id", "")) for i in items if isinstance(i, dict)}
+        if payload.get("id") not in existing_ids:
+            items.append(payload)
+        _atomic_yaml_write(inbox_path, items)
+
+
+def _apply_update_task_status(project_dir: str, payload: dict) -> None:
+    """Update a task's status (and optional timestamp fields) in contract.yaml."""
+    contract_path = os.path.join(project_dir, ".superharness", "contract.yaml")
+    doc = _load_yaml(contract_path) or {}
+    if not isinstance(doc, dict):
+        doc = {}
+    tasks = doc.get("tasks", [])
+    if not isinstance(tasks, list):
+        tasks = []
+    task_id = payload.get("id")
+    for t in tasks:
+        if isinstance(t, dict) and t.get("id") == task_id:
+            for k, v in payload.items():
+                t[k] = v
+            break
+    doc["tasks"] = tasks
+    _atomic_yaml_write(contract_path, doc)
+
+
 def _apply_upsert_task(project_dir: str, payload: dict) -> None:
     """Sync a task upsert to contract.yaml."""
     contract_path = os.path.join(project_dir, ".superharness", "contract.yaml")
@@ -185,17 +222,19 @@ def _apply_upsert_task(project_dir: str, payload: dict) -> None:
 
 def _apply_update_inbox(project_dir: str, payload: dict) -> None:
     """Sync an inbox status update to inbox.yaml."""
+    from superharness.engine.inbox import _inbox_lock
     inbox_path = os.path.join(project_dir, ".superharness", "inbox.yaml")
-    items = _load_yaml(inbox_path)
-    if not isinstance(items, list):
-        items = []
+    with _inbox_lock(inbox_path):
+        items = _load_yaml(inbox_path)
+        if not isinstance(items, list):
+            items = []
 
-    item_id = payload.get("id")
-    for i, item in enumerate(items):
-        if isinstance(item, dict) and item.get("id") == item_id:
-            items[i] = {**item, **payload}
-            break
-    _atomic_yaml_write(inbox_path, items)
+        item_id = payload.get("id")
+        for i, item in enumerate(items):
+            if isinstance(item, dict) and item.get("id") == item_id:
+                items[i] = {**item, **payload}
+                break
+        _atomic_yaml_write(inbox_path, items)
 
 
 def _apply_append_handoff(project_dir: str, payload: dict) -> None:

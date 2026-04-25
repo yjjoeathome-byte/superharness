@@ -62,3 +62,5 @@
 - 2026-04-25: fix(watcher): auto-heal parity on every drain cycle (F9); write-guard on .superharness/ perms; session-stop hook kills MCP children; model_router deep-merge + project override; model config tests R3
 - 2026-04-25: feat(watcher): auto-close report_ready tasks with tests_passed=true — full autonomous pipeline (todo→plan→approved→in_progress→done) with no manual intervention
 - 2026-04-25: feat(watcher): auto-retry failed inbox items with retries remaining — permanent failures (retry_count >= max_retries) surface in dashboard for operator review
+
+- 2026-04-25 (v1.20.0): feat(sqlite-migration): fix all 10 SQLite dual-write bugs (B1-B10) + add state_reader/archive_yaml/backup_state; all _sqlite_mirror_* helpers fixed (missing kwargs, FK violations, wrong retry sig, stale version fetch, YAML dedup bypass); yaml_sync acquires _inbox_lock on both enqueue and update paths; inbox_dao.set_retry widened to str|None; _auto_retry_failed delegates to SQLite-only path; removed 5 debug prints from inbox_watch; gemini launcher PATH-resolved; 22 new tests in test_sqlite_mirrors.py.

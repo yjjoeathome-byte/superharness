@@ -179,7 +179,7 @@ def set_retry(
     conn: sqlite3.Connection,
     id: str,
     retry_count: int,
-    failed_reason: str,
+    failed_reason: str | None,
     now: str,
 ) -> None:
     """Update retry count and reason for an inbox item."""
