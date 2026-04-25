@@ -241,6 +241,42 @@ def main(argv: list[str] | None = None) -> None:
     except Exception:
         pass
 
+    # Parity check (B5: surface drift counts and yaml_sync lag)
+    state_db = os.path.join(harness_dir, "state.sqlite")
+    if os.path.isfile(state_db):
+        try:
+            import sqlite3 as _sqlite3
+            from superharness.engine.db import init_db
+            from superharness.engine import parity as _parity
+            _conn = _sqlite3.connect(state_db)
+            _conn.row_factory = _sqlite3.Row
+            try:
+                init_db(_conn)
+                report = _parity.check_parity(_conn, project_dir)
+                if report.healthy:
+                    print(f"PASS parity: all tables in sync (yaml_sync_lag={report.yaml_sync_lag})")
+                else:
+                    failures += 1
+                    for d in report.drifts:
+                        if d.only_in_db or d.only_in_yaml or d.mismatched:
+                            print(
+                                f"FAIL parity:{d.table} only_in_db={d.only_in_db}"
+                                f" only_in_yaml={d.only_in_yaml} mismatched={d.mismatched}"
+                            )
+                    if report.yaml_sync_lag > 0:
+                        print(f"WARN parity:yaml_sync_queue lag={report.yaml_sync_lag} pending ops")
+                        warns += 1
+                    if report.foreign_key_violations > 0:
+                        print(f"FAIL parity:foreign_key_violations={report.foreign_key_violations}")
+                    print("       Run: shux heal-parity  (or: python -c \"from superharness.engine import parity; ...\")")
+            finally:
+                _conn.close()
+        except Exception as _exc:
+            print(f"WARN parity: check failed ({_exc})")
+            warns += 1
+    else:
+        print("INFO parity: state.sqlite not found — run shux migrate or start the watcher to initialise")
+
     print(f"summary: failures={failures} warnings={warns}")
     if failures > 0:
         print()

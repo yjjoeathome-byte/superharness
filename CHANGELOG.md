@@ -55,3 +55,4 @@
 - 2026-04-25: feat(engine): iter 5+6 — wire _sqlite_tick into watcher (per-cycle drain+heartbeat) and _sqlite_mirror_dispatch into inbox_dispatch (launched/failed/done/paused dual-write + ledger trace)
 - 2026-04-25: feat(engine): iter 7+8 — orchestrator SQLite ledger+subtask upsert in delegate.py; contract_io.write_contract auto-syncs all tasks to SQLite on every write
 - 2026-04-25: feat(engine): iter 10+11 — watcher SQLite singleton acquire/release/heartbeat; dispatch review_dao outcome recording for agent performance tracking
+- 2026-04-25: fix(parity): close Gate 2 blockers B1-B5 and findings F6-F7 — parity covers handoffs/failures/decisions, subtask flattening in YAML+SQLite sync, heal_parity idempotency dedup, YAML-to-SQLite healing, doctor parity wiring, mismatched field detection, FK check

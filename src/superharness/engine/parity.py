@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import sqlite3
@@ -27,6 +28,7 @@ class ParityReport:
     healthy: bool
     drifts: list[TableDrift]
     yaml_sync_lag: int
+    foreign_key_violations: int = 0
 
 
 def check_parity(
@@ -41,6 +43,9 @@ def check_parity(
 
     drifts.append(_check_tasks(conn, project_dir))
     drifts.append(_check_inbox(conn, project_dir))
+    drifts.append(_check_handoffs(conn, project_dir))
+    drifts.append(_check_failures(conn, project_dir))
+    drifts.append(_check_decisions(conn, project_dir))
 
     try:
         lag = conn.execute(
@@ -50,11 +55,22 @@ def check_parity(
         logger.warning("parity: could not read yaml_sync_queue: %s", exc)
         lag = -1
 
-    healthy = all(
-        d.only_in_db == 0 and d.only_in_yaml == 0 and d.mismatched == 0
-        for d in drifts
+    fk_violations = _check_foreign_keys(conn)
+
+    healthy = (
+        all(
+            d.only_in_db == 0 and d.only_in_yaml == 0 and d.mismatched == 0
+            for d in drifts
+        )
+        and fk_violations == 0
     )
-    return ParityReport(checked_at=checked_at, healthy=healthy, drifts=drifts, yaml_sync_lag=lag)
+    return ParityReport(
+        checked_at=checked_at,
+        healthy=healthy,
+        drifts=drifts,
+        yaml_sync_lag=lag,
+        foreign_key_violations=fk_violations,
+    )
 
 
 def heal_parity(
@@ -62,9 +78,9 @@ def heal_parity(
     project_dir: str,
     report: ParityReport,
 ) -> int:
-    """Re-enqueue sync ops for drifted rows found only in DB. Does not heal only_in_yaml.
+    """Re-enqueue sync ops for drifted rows found only in DB; upserts to SQLite for only_in_yaml.
 
-    Returns count of ops enqueued.
+    Returns count of ops enqueued or rows upserted.
     """
     from superharness.engine.db import now_iso
 
@@ -72,10 +88,14 @@ def heal_parity(
     now = now_iso()
 
     for drift in report.drifts:
-        if drift.table == "tasks" and drift.only_in_db > 0:
-            enqueued += _heal_tasks(conn, project_dir, now)
-        elif drift.table == "inbox" and drift.only_in_db > 0:
-            enqueued += _heal_inbox(conn, project_dir, now)
+        if drift.table == "tasks":
+            if drift.only_in_db > 0:
+                enqueued += _heal_tasks_db_to_yaml(conn, project_dir, now)
+            if drift.only_in_yaml > 0:
+                enqueued += _heal_tasks_yaml_to_db(conn, project_dir, now)
+        elif drift.table == "inbox":
+            if drift.only_in_db > 0:
+                enqueued += _heal_inbox(conn, project_dir, now)
 
     return enqueued
 
@@ -84,54 +104,216 @@ def heal_parity(
 # Private helpers
 # ---------------------------------------------------------------------------
 
-def _load_yaml_list(path: str) -> list[dict]:
+def _stable_hash(*parts: object) -> str:
+    raw = "|".join(str(p) if p is not None else "" for p in parts)
+    return hashlib.md5(raw.encode()).hexdigest()
+
+
+def _load_yaml_list(path: str, *, include_subtasks: bool = False) -> list[dict]:
+    """Load a YAML list from path. With include_subtasks=True also flattens nested subtasks."""
     if not os.path.exists(path):
         return []
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     if isinstance(data, list):
-        return [item for item in data if isinstance(item, dict)]
-    if isinstance(data, dict) and "tasks" in data:
+        items = [item for item in data if isinstance(item, dict)]
+    elif isinstance(data, dict) and "tasks" in data:
         tasks = data["tasks"]
-        return [t for t in tasks if isinstance(t, dict)] if isinstance(tasks, list) else []
-    return []
+        items = [t for t in tasks if isinstance(t, dict)] if isinstance(tasks, list) else []
+    else:
+        return []
+
+    if not include_subtasks:
+        return items
+
+    result: list[dict] = []
+    for item in items:
+        result.append(item)
+        for st in item.get("subtasks") or []:
+            if isinstance(st, dict):
+                result.append(st)
+    return result
 
 
 def _check_tasks(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
     contract_path = os.path.join(project_dir, ".superharness", "contract.yaml")
-    yaml_tasks = {t["id"] for t in _load_yaml_list(contract_path) if "id" in t}
+    # include_subtasks=True so orchestrator-nested subtasks are visible to parity (B2)
+    yaml_map = {
+        t["id"]: t for t in _load_yaml_list(contract_path, include_subtasks=True) if "id" in t
+    }
 
     try:
-        db_ids = {r[0] for r in conn.execute("SELECT id FROM tasks").fetchall()}
+        db_rows = conn.execute(
+            "SELECT id, status, owner, title FROM tasks"
+        ).fetchall()
     except sqlite3.Error as exc:
         logger.warning("parity tasks: db read failed: %s", exc)
-        db_ids = set()
+        db_rows = []
 
-    only_db = len(db_ids - yaml_tasks)
-    only_yaml = len(yaml_tasks - db_ids)
-    mismatched = 0  # fine-grained field comparison deferred to a later iteration
+    db_map = {r["id"]: r for r in db_rows}
+    only_db = len(set(db_map) - set(yaml_map))
+    only_yaml = len(set(yaml_map) - set(db_map))
+
+    mismatched = 0
+    for tid in set(db_map) & set(yaml_map):
+        db_r = db_map[tid]
+        y = yaml_map[tid]
+        db_sig = _stable_hash(db_r["status"], db_r["owner"], db_r["title"])
+        y_sig = _stable_hash(y.get("status"), y.get("owner"), y.get("title"))
+        if db_sig != y_sig:
+            mismatched += 1
+
     return TableDrift(table="tasks", only_in_db=only_db, only_in_yaml=only_yaml, mismatched=mismatched)
 
 
 def _check_inbox(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
     inbox_path = os.path.join(project_dir, ".superharness", "inbox.yaml")
-    yaml_items = {i["id"] for i in _load_yaml_list(inbox_path) if "id" in i}
+    yaml_map = {i["id"]: i for i in _load_yaml_list(inbox_path) if "id" in i}
 
     try:
-        db_ids = {r[0] for r in conn.execute("SELECT id FROM inbox").fetchall()}
+        db_rows = conn.execute(
+            "SELECT id, status, target_agent, task_id FROM inbox"
+        ).fetchall()
     except sqlite3.Error as exc:
         logger.warning("parity inbox: db read failed: %s", exc)
-        db_ids = set()
+        db_rows = []
 
-    only_db = len(db_ids - yaml_items)
-    only_yaml = len(yaml_items - db_ids)
-    return TableDrift(table="inbox", only_in_db=only_db, only_in_yaml=only_yaml, mismatched=0)
+    db_map = {r["id"]: r for r in db_rows}
+    only_db = len(set(db_map) - set(yaml_map))
+    only_yaml = len(set(yaml_map) - set(db_map))
+
+    mismatched = 0
+    for iid in set(db_map) & set(yaml_map):
+        db_r = db_map[iid]
+        y = yaml_map[iid]
+        db_sig = _stable_hash(db_r["status"], db_r["target_agent"], db_r["task_id"])
+        y_sig = _stable_hash(y.get("status"), y.get("target_agent") or y.get("agent"), y.get("task_id") or y.get("task"))
+        if db_sig != y_sig:
+            mismatched += 1
+
+    return TableDrift(table="inbox", only_in_db=only_db, only_in_yaml=only_yaml, mismatched=mismatched)
 
 
-def _heal_tasks(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
-    """Re-enqueue upsert_task ops for tasks in DB that are missing from YAML."""
+def _check_handoffs(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
+    """Compare handoff files in .superharness/handoffs/ against SQLite handoffs rows."""
+    handoffs_dir = os.path.join(project_dir, ".superharness", "handoffs")
+    yaml_keys: set[tuple[str, str]] = set()
+    if os.path.isdir(handoffs_dir):
+        for fname in os.listdir(handoffs_dir):
+            if not fname.endswith(".yaml"):
+                continue
+            fpath = os.path.join(handoffs_dir, fname)
+            try:
+                with open(fpath, encoding="utf-8") as f:
+                    h = yaml.safe_load(f)
+                if isinstance(h, dict):
+                    task_id = str(h.get("task_id") or h.get("task") or "")
+                    date = str(h.get("date") or "")
+                    if task_id:
+                        yaml_keys.add((task_id, date))
+            except Exception as exc:
+                logger.debug("parity handoffs: could not parse %s: %s", fname, exc)
+
+    try:
+        db_keys = {
+            (r[0], r[1])
+            for r in conn.execute("SELECT task_id, created_at FROM handoffs").fetchall()
+        }
+    except sqlite3.Error as exc:
+        logger.warning("parity handoffs: db read failed: %s", exc)
+        db_keys = set()
+
+    only_db = len(db_keys - yaml_keys)
+    only_yaml = len(yaml_keys - db_keys)
+    return TableDrift(table="handoffs", only_in_db=only_db, only_in_yaml=only_yaml, mismatched=0)
+
+
+def _check_failures(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
+    """Compare failures.yaml entries against SQLite failures rows."""
+    failures_path = os.path.join(project_dir, ".superharness", "failures.yaml")
+    yaml_keys: set[tuple[str, str, str]] = set()
+    if os.path.exists(failures_path):
+        try:
+            with open(failures_path, encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+            entries = []
+            if isinstance(data, dict):
+                entries = data.get("failures") or []
+            elif isinstance(data, list):
+                entries = data
+            for entry in entries:
+                if isinstance(entry, dict):
+                    task_id = str(entry.get("task") or entry.get("task_id") or "")
+                    agent = str(entry.get("agent") or "")
+                    date = str(entry.get("date") or entry.get("created_at") or "")
+                    yaml_keys.add((task_id, agent, date))
+        except Exception as exc:
+            logger.warning("parity failures: could not parse failures.yaml: %s", exc)
+
+    try:
+        db_keys = {
+            (str(r[0] or ""), str(r[1] or ""), str(r[2] or ""))
+            for r in conn.execute("SELECT task_id, agent, created_at FROM failures").fetchall()
+        }
+    except sqlite3.Error as exc:
+        logger.warning("parity failures: db read failed: %s", exc)
+        db_keys = set()
+
+    only_db = len(db_keys - yaml_keys)
+    only_yaml = len(yaml_keys - db_keys)
+    return TableDrift(table="failures", only_in_db=only_db, only_in_yaml=only_yaml, mismatched=0)
+
+
+def _check_decisions(conn: sqlite3.Connection, project_dir: str) -> TableDrift:
+    """Compare decisions.yaml entries against SQLite decisions rows."""
+    decisions_path = os.path.join(project_dir, ".superharness", "decisions.yaml")
+    yaml_keys: set[tuple[str, str, str]] = set()
+    if os.path.exists(decisions_path):
+        try:
+            with open(decisions_path, encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+            entries = []
+            if isinstance(data, dict):
+                entries = data.get("decisions") or []
+            elif isinstance(data, list):
+                entries = data
+            for entry in entries:
+                if isinstance(entry, dict):
+                    agent = str(entry.get("agent") or "")
+                    task_id = str(entry.get("task") or entry.get("task_id") or "")
+                    date = str(entry.get("date") or entry.get("created_at") or "")
+                    yaml_keys.add((agent, task_id, date))
+        except Exception as exc:
+            logger.warning("parity decisions: could not parse decisions.yaml: %s", exc)
+
+    try:
+        db_keys = {
+            (str(r[0] or ""), str(r[1] or ""), str(r[2] or ""))
+            for r in conn.execute("SELECT agent, task_id, created_at FROM decisions").fetchall()
+        }
+    except sqlite3.Error as exc:
+        logger.warning("parity decisions: db read failed: %s", exc)
+        db_keys = set()
+
+    only_db = len(db_keys - yaml_keys)
+    only_yaml = len(yaml_keys - db_keys)
+    return TableDrift(table="decisions", only_in_db=only_db, only_in_yaml=only_yaml, mismatched=0)
+
+
+def _check_foreign_keys(conn: sqlite3.Connection) -> int:
+    """Run PRAGMA foreign_key_check. Returns count of violations."""
+    try:
+        rows = conn.execute("PRAGMA foreign_key_check").fetchall()
+        return len(rows)
+    except sqlite3.Error as exc:
+        logger.warning("parity fk_check: failed: %s", exc)
+        return 0
+
+
+def _heal_tasks_db_to_yaml(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
+    """Re-enqueue upsert_task ops for tasks in DB missing from YAML. Idempotent."""
     contract_path = os.path.join(project_dir, ".superharness", "contract.yaml")
-    yaml_tasks = {t["id"] for t in _load_yaml_list(contract_path) if "id" in t}
+    yaml_ids = {t["id"] for t in _load_yaml_list(contract_path, include_subtasks=True) if "id" in t}
 
     try:
         rows = conn.execute(
@@ -143,8 +325,15 @@ def _heal_tasks(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
 
     count = 0
     for row in rows:
-        if row["id"] not in yaml_tasks:
+        if row["id"] not in yaml_ids:
             try:
+                existing = conn.execute(
+                    "SELECT 1 FROM yaml_sync_queue WHERE status='pending' AND op_type='upsert_task'"
+                    " AND json_extract(payload,'$.id')=?",
+                    (row["id"],)
+                ).fetchone()
+                if existing:
+                    continue
                 yaml_sync.enqueue_op(
                     conn,
                     op_type="upsert_task",
@@ -159,10 +348,58 @@ def _heal_tasks(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
     return count
 
 
+def _heal_tasks_yaml_to_db(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
+    """Upsert tasks found in YAML but missing from SQLite (B4: closes YAML-ahead-of-SQLite gap)."""
+    contract_path = os.path.join(project_dir, ".superharness", "contract.yaml")
+    yaml_tasks = _load_yaml_list(contract_path, include_subtasks=True)
+
+    try:
+        db_ids = {r[0] for r in conn.execute("SELECT id FROM tasks").fetchall()}
+    except sqlite3.Error as exc:
+        logger.warning("heal_tasks_yaml_to_db: db read failed: %s", exc)
+        return 0
+
+    from superharness.engine import tasks_dao
+    from superharness.engine.tasks_dao import TaskRow
+
+    count = 0
+    for t in yaml_tasks:
+        if not isinstance(t, dict):
+            continue
+        task_id = str(t.get("id") or "")
+        if not task_id or task_id in db_ids:
+            continue
+        try:
+            row = TaskRow(
+                id=task_id,
+                title=str(t.get("title") or task_id),
+                owner=t.get("owner") or None,
+                status=str(t.get("status") or "todo"),
+                effort=t.get("effort"),
+                project_path=project_dir,
+                development_method=t.get("development_method"),
+                acceptance_criteria=list(t.get("acceptance_criteria") or []),
+                test_types=list(t.get("test_types") or []),
+                out_of_scope=list(t.get("out_of_scope") or []),
+                definition_of_done=list(t.get("definition_of_done") or []),
+                context=t.get("context"),
+                tdd=t.get("tdd"),
+                version=int(t.get("version") or 1),
+                created_at=str(t.get("created_at") or now),
+                blocked_by=list(t.get("blocked_by") or []),
+            )
+            tasks_dao.upsert(conn, row)
+            conn.commit()
+            count += 1
+        except Exception as exc:
+            logger.warning("heal_tasks_yaml_to_db: upsert failed for %s: %s", task_id, exc)
+    return count
+
+
 def _heal_inbox(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
-    """Re-enqueue update_inbox ops for inbox rows missing from YAML."""
+    """Re-enqueue update_inbox ops for inbox rows missing from YAML. Idempotent."""
     inbox_path = os.path.join(project_dir, ".superharness", "inbox.yaml")
-    yaml_items = {i["id"] for i in _load_yaml_list(inbox_path) if "id" in i}
+    yaml_ids = {i["id"] for i in _load_yaml_list(inbox_path) if "id" in i}
 
     try:
         rows = conn.execute(
@@ -174,8 +411,15 @@ def _heal_inbox(conn: sqlite3.Connection, project_dir: str, now: str) -> int:
 
     count = 0
     for row in rows:
-        if row["id"] not in yaml_items:
+        if row["id"] not in yaml_ids:
             try:
+                existing = conn.execute(
+                    "SELECT 1 FROM yaml_sync_queue WHERE status='pending' AND op_type='update_inbox'"
+                    " AND json_extract(payload,'$.id')=?",
+                    (row["id"],)
+                ).fetchone()
+                if existing:
+                    continue
                 yaml_sync.enqueue_op(
                     conn,
                     op_type="update_inbox",
