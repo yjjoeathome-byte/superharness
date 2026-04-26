@@ -73,3 +73,4 @@
 - 2026-04-26: feat(soak): add soak-monitor.py — polls parity every N seconds, writes structured YAML log, revised pass criteria (mismatched=0, lag<5, fk=0), prints summary with pass rate.
 - 2026-04-26: chore(soak): commit Gate 2 soak log for remote agent confirmation at 06:45 UTC 2026-04-27
 - 2026-04-26 (v1.36.0): feat(release): bump to v1.36.0 — parity panel, inbox dedup guard, _check_inbox active-only scope, Gate 2 soak monitor
+- 2026-04-26: fix(dashboard): parity badge now shows ok/drift based on mismatched=0 criteria (Gate 2), not strict healthy flag (Gate 3); only_in_db gaps no longer trigger drift badge
