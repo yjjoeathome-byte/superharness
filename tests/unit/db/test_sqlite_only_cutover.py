@@ -437,3 +437,145 @@ class TestSqliteOnlyLifecycle:
         assert len(rounds) == 1
         # No discussion YAML files written
         assert not (proj / ".superharness" / "discussions").exists()
+
+
+# ---------------------------------------------------------------------------
+# 8. Dispatch sqlite_primary path (_sqlite_claim_next)
+# ---------------------------------------------------------------------------
+
+class TestDispatchSqlitePrimary:
+    def test_sqlite_claim_next_returns_item(self, conn: sqlite3.Connection, proj: Path):
+        """_sqlite_claim_next atomically claims the next pending item."""
+        _make_task(conn, "feat-x")
+        conn.commit()
+        now = now_iso()
+        inbox_dao.enqueue(
+            conn, id="disp-1", task_id="feat-x", target_agent="claude-code",
+            project_path=str(proj), now=now,
+        )
+        conn.commit()
+        conn.close()
+
+        from superharness.commands.inbox_dispatch import _sqlite_claim_next
+        item = _sqlite_claim_next(str(proj), "claude-code", now_iso())
+        assert item is not None
+        assert item["id"] == "disp-1"
+        assert item["task"] == "feat-x"
+        assert item["to"] == "claude-code"
+
+    def test_sqlite_claim_next_returns_none_when_empty(self, conn: sqlite3.Connection, proj: Path):
+        conn.close()
+        from superharness.commands.inbox_dispatch import _sqlite_claim_next
+        result = _sqlite_claim_next(str(proj), "claude-code", now_iso())
+        assert result is None
+
+    def test_sqlite_claim_next_status_transitions_to_launched(self, conn: sqlite3.Connection, proj: Path):
+        _make_task(conn, "feat-y")
+        conn.commit()
+        now = now_iso()
+        inbox_dao.enqueue(
+            conn, id="disp-2", task_id="feat-y", target_agent="claude-code",
+            project_path=str(proj), now=now,
+        )
+        conn.commit()
+        conn.close()
+
+        from superharness.commands.inbox_dispatch import _sqlite_claim_next
+        _sqlite_claim_next(str(proj), "claude-code", now_iso())
+
+        # Verify the row is now 'launched' in SQLite
+        c2 = get_connection(str(proj))
+        init_db(c2)
+        row = inbox_dao.get(c2, "disp-2")
+        c2.close()
+        assert row is not None
+        assert row.status == "launched"
+
+    def test_dispatch_sqlite_primary_flag_skips_yaml_read(self, conn: sqlite3.Connection, proj: Path, monkeypatch):
+        """With sqlite_primary=True, _do_dispatch must not require inbox.yaml."""
+        monkeypatch.setenv("STATE_BACKEND", "sqlite_only")
+        _make_task(conn, "feat-z")
+        conn.commit()
+        now = now_iso()
+        inbox_dao.enqueue(
+            conn, id="disp-3", task_id="feat-z", target_agent="claude-code",
+            project_path=str(proj), now=now,
+        )
+        conn.commit()
+        conn.close()
+
+        inbox_yaml = proj / ".superharness" / "inbox.yaml"
+        assert not inbox_yaml.exists(), "No inbox.yaml — pure sqlite_only"
+
+        from superharness.commands.inbox_dispatch import dispatch
+        # In sqlite_only mode, dispatch should succeed without inbox.yaml
+        # (print_only so we don't actually launch an agent)
+        rc = dispatch(str(proj), target_filter="claude-code", print_only=True)
+        assert rc == 0
+
+
+# ---------------------------------------------------------------------------
+# 9. Dashboard read functions — sqlite_only mode
+# ---------------------------------------------------------------------------
+
+class TestDashboardReadsSqliteOnly:
+    def test_board_view_reads_from_sqlite(self, conn: sqlite3.Connection, proj: Path, monkeypatch):
+        monkeypatch.setenv("STATE_BACKEND", "sqlite_only")
+        _make_task(conn, "bv-1", status="todo")
+        _make_task(conn, "bv-2", status="in_progress")
+        conn.commit()
+
+        from pathlib import Path as _Path
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "dashboard_ui",
+            _Path(__file__).parents[3] / "src" / "superharness" / "scripts" / "dashboard-ui.py",
+        )
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+
+        contract_file = proj / ".superharness" / "contract.yaml"
+        assert not contract_file.exists()
+        result = m.board_view(contract_file)
+        assert len(result["columns"]["todo"]) == 1
+        assert len(result["columns"]["in_progress"]) == 1
+
+    def test_contract_owners_reads_from_sqlite(self, conn: sqlite3.Connection, proj: Path, monkeypatch):
+        monkeypatch.setenv("STATE_BACKEND", "sqlite_only")
+        _make_task(conn, "co-1")
+        conn.commit()
+
+        from pathlib import Path as _Path
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "dashboard_ui",
+            _Path(__file__).parents[3] / "src" / "superharness" / "scripts" / "dashboard-ui.py",
+        )
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+
+        contract_file = proj / ".superharness" / "contract.yaml"
+        assert not contract_file.exists()
+        owners = m.contract_owners(contract_file)
+        assert "claude-code" in owners
+
+    def test_plan_proposals_reads_from_sqlite(self, conn: sqlite3.Connection, proj: Path, monkeypatch):
+        monkeypatch.setenv("STATE_BACKEND", "sqlite_only")
+        _make_task(conn, "pp-1", status="plan_proposed")
+        _make_task(conn, "pp-2", status="todo")
+        conn.commit()
+
+        from pathlib import Path as _Path
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "dashboard_ui",
+            _Path(__file__).parents[3] / "src" / "superharness" / "scripts" / "dashboard-ui.py",
+        )
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+
+        harness_dir = proj / ".superharness"
+        assert not (harness_dir / "contract.yaml").exists()
+        proposals = m.plan_proposals(harness_dir)
+        assert len(proposals) == 1
+        assert proposals[0]["task"] == "pp-1"

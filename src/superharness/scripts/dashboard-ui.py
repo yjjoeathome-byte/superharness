@@ -774,18 +774,23 @@ def _detect_sdk_activity(project_dir: Path) -> str:
 
 
 def contract_owners(contract_file: Path) -> list[str]:
-    """Read distinct task owners from contract.yaml."""
-    if not contract_file.exists():
-        return []
+    """Read distinct task owners. Prefers state_reader (SQLite-aware); falls back to YAML."""
+    project_dir = str(contract_file.parent.parent)
+    raw_tasks: list[dict] = []
     try:
-        import yaml  # noqa: F811
-        doc = yaml.safe_load(contract_file.read_text()) or {}
+        from superharness.engine import state_reader as _sr
+        raw_tasks = _sr.get_tasks(project_dir)
     except Exception:
-        return []
-    tasks = doc.get("tasks") or []
+        if contract_file.exists():
+            try:
+                import yaml  # noqa: F811
+                doc = yaml.safe_load(contract_file.read_text()) or {}
+                raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+            except Exception:
+                pass
     owners = []
-    seen = set()
-    for t in tasks:
+    seen: set[str] = set()
+    for t in raw_tasks:
         if isinstance(t, dict):
             o = t.get("owner")
             if o and o not in seen:
@@ -1067,18 +1072,33 @@ def pending_approvals(handoff_dir: Path) -> list[dict]:
 
 
 def plan_proposals(harness_dir: Path) -> list[dict]:
-    """Return contract tasks with status=plan_proposed that await user confirmation."""
+    """Return contract tasks with status=plan_proposed that await user confirmation.
+
+    Prefers state_reader (SQLite-aware); falls back to YAML.
+    """
     rows: list[dict] = []
     contract_file = harness_dir / "contract.yaml"
     handoff_dir = harness_dir / "handoffs"
-    if not contract_file.exists():
-        return rows
+
+    all_tasks: list[dict] | None = None
+    project_dir = str(harness_dir.parent)
     try:
-        import yaml  # noqa: F811
-        doc = yaml.safe_load(contract_file.read_text()) or {}
+        from superharness.engine import state_reader as _sr
+        all_tasks = _sr.get_tasks(project_dir)
     except Exception:
-        return rows
-    tasks = doc.get("tasks", []) or []
+        pass
+
+    if all_tasks is None:
+        if not contract_file.exists():
+            return rows
+        try:
+            import yaml  # noqa: F811
+            doc = yaml.safe_load(contract_file.read_text()) or {}
+            all_tasks = [t for t in (doc.get("tasks", []) or []) if isinstance(t, dict)]
+        except Exception:
+            return rows
+
+    tasks = all_tasks or []
     for t in tasks:
         if not isinstance(t, dict):
             continue
@@ -1162,6 +1182,7 @@ def board_view(contract_file: Path) -> dict:
     Columns: todo | plan | in_progress | review | done
     review_queue: tasks in review_requested / review_passed / review_failed states.
     totals: per-column task count.
+    Prefers state_reader (SQLite-aware); falls back to YAML.
     """
     _STATUS_TO_COL = {
         "todo": "todo",
@@ -1182,19 +1203,28 @@ def board_view(contract_file: Path) -> dict:
     _REVIEW_QUEUE_STATUSES = {"review_requested", "review_passed", "review_failed"}
     empty: dict = {col: [] for col in ("todo", "plan", "in_progress", "review", "done")}
 
-    if not contract_file.exists():
-        return {"columns": empty, "review_queue": [], "totals": {col: 0 for col in empty}}
-
+    raw_tasks: list[dict] | None = None
+    project_dir = str(contract_file.parent.parent)
     try:
-        import yaml  # noqa: F811
-        doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
+        from superharness.engine import state_reader as _sr
+        raw_tasks = _sr.get_top_level_tasks(project_dir)
     except Exception:
-        return {"columns": empty, "review_queue": [], "totals": {col: 0 for col in empty}}
+        pass
+
+    if raw_tasks is None:
+        if not contract_file.exists():
+            return {"columns": empty, "review_queue": [], "totals": {col: 0 for col in empty}}
+        try:
+            import yaml  # noqa: F811
+            doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
+            raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+        except Exception:
+            return {"columns": empty, "review_queue": [], "totals": {col: 0 for col in empty}}
 
     columns: dict = {col: [] for col in ("todo", "plan", "in_progress", "review", "done")}
     review_queue: list = []
 
-    for t in doc.get("tasks") or []:
+    for t in raw_tasks:
         if not isinstance(t, dict):
             continue
         st = str(t.get("status", "todo"))
