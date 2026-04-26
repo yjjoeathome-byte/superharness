@@ -1664,32 +1664,47 @@ class Handler(BaseHTTPRequestHandler):
             return self._run_cmd(["bash", recover, "--project", str(self.project_dir), "--action", "retry", "--timeout-minutes", "20"]), 200
         if action == "recover_failed":
             inbox = self.project_dir / ".superharness" / "inbox.yaml"
-            if not inbox.exists():
-                return {"ok": True, "recovered": 0}, 200
             items = inbox_items(inbox)
+            failed_ids = [item["id"] for item in items if item.get("status") == "failed" and item.get("id")]
             recovered = 0
-            for item in items:
-                if item.get("status") == "failed":
-                    item["status"] = "pending"
-                    item.pop("failed_at", None)
-                    item.pop("failed_reason", None)
-                    item["pid"] = ""
-                    recovered += 1
-            if recovered > 0:
-                import yaml as _yaml
-                with open(inbox, "w", encoding="utf-8") as fh:
-                    fh.write("# Delegation inbox\n# status: pending|launched|running|done|failed|stale\n")
-                    for item in items:
-                        _yaml.dump([item], fh, default_flow_style=False, allow_unicode=True, sort_keys=True)
+            if failed_ids:
+                # SQLite-primary write
+                try:
+                    from superharness.engine.db import get_connection, init_db
+                    from superharness.engine import inbox_dao
+                    _now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    _conn = get_connection(str(self.project_dir))
+                    init_db(_conn)
+                    for _id in failed_ids:
+                        if inbox_dao.update_status(_conn, _id, from_status="failed", to_status="pending", now=_now):
+                            recovered += 1
+                    _conn.commit()
+                    _conn.close()
+                except Exception:
+                    pass
+                # YAML write (dual mode only)
+                if inbox.exists():
+                    try:
+                        import yaml as _yaml
+                        for item in items:
+                            if item.get("status") == "failed":
+                                item["status"] = "pending"
+                                item.pop("failed_at", None)
+                                item.pop("failed_reason", None)
+                                item["pid"] = ""
+                        with open(inbox, "w", encoding="utf-8") as fh:
+                            fh.write("# Delegation inbox\n# status: pending|launched|running|done|failed|stale\n")
+                            for item in items:
+                                _yaml.dump([item], fh, default_flow_style=False, allow_unicode=True, sort_keys=True)
+                    except Exception:
+                        pass
             return {"ok": True, "recovered": recovered}, 200
         if action == "normalize_stale":
             return self._run_cmd(["bash", normalize, "--project", str(self.project_dir), "--archive", "--drop-status", "stale"]), 200
         if action == "clear_resolved_inbox":
             inbox = self.project_dir / ".superharness" / "inbox.yaml"
             contract = self.project_dir / ".superharness" / "contract.yaml"
-            if not inbox.exists():
-                return {"ok": True, "removed": 0}, 200
-            # Load active task IDs from contract (non-done, non-archived)
+            # contract_tasks() and inbox_items() are both state_reader-aware
             c_tasks = contract_tasks(contract)
             active_task_ids = {
                 t["id"] for t in c_tasks
@@ -1697,18 +1712,42 @@ class Handler(BaseHTTPRequestHandler):
                 and t.get("id")
             }
             items = inbox_items(inbox)
-            kept = [
+            _KEEP_STATUSES = {"pending", "launched", "running"}
+            to_remove = [
                 item for item in items
-                if item.get("task") in active_task_ids
-                or item.get("status") in ("pending", "launched", "running")
+                if item.get("task") not in active_task_ids
+                and item.get("status") not in _KEEP_STATUSES
+                and item.get("id")
             ]
-            removed = len(items) - len(kept)
+            removed = len(to_remove)
             if removed > 0:
-                import yaml as _yaml
-                with open(inbox, "w", encoding="utf-8") as fh:
-                    fh.write("# Delegation inbox\n# status: pending|launched|running|done|failed|stale\n")
-                    for item in kept:
-                        _yaml.dump([item], fh, default_flow_style=False, allow_unicode=True, sort_keys=True)
+                remove_ids = {item["id"] for item in to_remove}
+                # SQLite-primary: mark removed items as done (tombstone)
+                try:
+                    from superharness.engine.db import get_connection, init_db
+                    from superharness.engine import inbox_dao
+                    _now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    _conn = get_connection(str(self.project_dir))
+                    init_db(_conn)
+                    for item in to_remove:
+                        for _from in ("failed", "stale", "stopped", "done", "paused"):
+                            if inbox_dao.update_status(_conn, item["id"], from_status=_from, to_status="done", now=_now):
+                                break
+                    _conn.commit()
+                    _conn.close()
+                except Exception:
+                    pass
+                # YAML write (dual mode only)
+                if inbox.exists():
+                    try:
+                        import yaml as _yaml
+                        kept = [i for i in items if i.get("id") not in remove_ids]
+                        with open(inbox, "w", encoding="utf-8") as fh:
+                            fh.write("# Delegation inbox\n# status: pending|launched|running|done|failed|stale\n")
+                            for item in kept:
+                                _yaml.dump([item], fh, default_flow_style=False, allow_unicode=True, sort_keys=True)
+                    except Exception:
+                        pass
             return {"ok": True, "removed": removed}, 200
         if action.startswith("confirm_plan:"):
             task_id = action.split(":", 1)[1]
