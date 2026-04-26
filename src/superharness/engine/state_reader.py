@@ -15,6 +15,10 @@ import os
 from typing import Any
 
 
+def _has_sqlite_db(project_dir: str) -> bool:
+    return os.path.exists(os.path.join(project_dir, ".superharness", "state.sqlite3"))
+
+
 def _get_backend(project_dir: str) -> str:
     env = os.environ.get("STATE_BACKEND", "").strip().lower()
     if env in ("yaml_only", "dual", "sqlite_only"):
@@ -42,6 +46,10 @@ def get_inbox_items(project_dir: str) -> list[dict]:
     """Return inbox items. Source determined by STATE_BACKEND."""
     backend = _get_backend(project_dir)
     if backend == "yaml_only":
+        return _inbox_from_yaml(project_dir)
+    if not _has_sqlite_db(project_dir):
+        if backend == "sqlite_only":
+            raise RuntimeError(f"sqlite_only mode but no DB at {project_dir!r}")
         return _inbox_from_yaml(project_dir)
     try:
         items = _inbox_from_sqlite(project_dir)
@@ -96,6 +104,10 @@ def get_tasks(project_dir: str) -> list[dict]:
     backend = _get_backend(project_dir)
     if backend == "yaml_only":
         return _tasks_from_yaml(project_dir)
+    if not _has_sqlite_db(project_dir):
+        if backend == "sqlite_only":
+            raise RuntimeError(f"sqlite_only mode but no DB at {project_dir!r}")
+        return _tasks_from_yaml(project_dir)
     try:
         return _tasks_from_sqlite(project_dir)
     except Exception:
@@ -113,6 +125,8 @@ def get_contract_doc(project_dir: str) -> dict:
     if backend == "sqlite_only":
         tasks = _tasks_from_sqlite(project_dir)
         return {"tasks": tasks}
+    if not _has_sqlite_db(project_dir):
+        return _contract_yaml(contract_path)
     try:
         tasks = _tasks_from_sqlite(project_dir)
         doc = _contract_yaml(contract_path)
@@ -126,6 +140,10 @@ def get_top_level_tasks(project_dir: str) -> list[dict]:
     """Return only top-level tasks (parent_id IS NULL), excluding subtasks."""
     backend = _get_backend(project_dir)
     if backend == "yaml_only":
+        return _tasks_from_yaml(project_dir)
+    if not _has_sqlite_db(project_dir):
+        if backend == "sqlite_only":
+            raise RuntimeError(f"sqlite_only mode but no DB at {project_dir!r}")
         return _tasks_from_yaml(project_dir)
     try:
         return _tasks_from_sqlite(project_dir, top_level_only=True)

@@ -265,11 +265,20 @@ def version_sanity(project_dir: Path) -> dict:
 def inbox_items(inbox_file: Path) -> list[dict]:
     """Read inbox items. Prefers state_reader (SQLite-aware); falls back to YAML."""
     project_dir = str(inbox_file.parent.parent)
+    sqlite_items: list[dict] | None = None
     try:
         from superharness.engine import state_reader as _sr
-        return _sr.get_inbox_items(project_dir)
+        sqlite_items = _sr.get_inbox_items(project_dir)
     except Exception:
         pass
+
+    # In sqlite_only mode, trust the SQLite result (even if empty).
+    # In dual/yaml mode, if SQLite returned nothing, fall back to YAML.
+    import os as _os
+    backend = _os.environ.get("STATE_BACKEND", "").strip().lower()
+    if sqlite_items is not None and (sqlite_items or backend == "sqlite_only"):
+        return sqlite_items
+
     if not inbox_file.exists():
         return []
     try:
@@ -1252,15 +1261,18 @@ def board_view(contract_file: Path) -> dict:
     except Exception:
         pass
 
-    if raw_tasks is None:
-        if not contract_file.exists():
-            return {"columns": empty, "review_queue": [], "totals": {col: 0 for col in empty}}
+    if not raw_tasks and contract_file.exists():
         try:
             import yaml  # noqa: F811
             doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
-            raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+            direct = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+            if direct:
+                raw_tasks = direct
         except Exception:
-            return {"columns": empty, "review_queue": [], "totals": {col: 0 for col in empty}}
+            pass
+
+    if raw_tasks is None:
+        return {"columns": empty, "review_queue": [], "totals": {col: 0 for col in empty}}
 
     columns: dict = {col: [] for col in ("todo", "plan", "in_progress", "review", "done")}
     review_queue: list = []
@@ -1502,17 +1514,22 @@ def board_tasks(contract_file: Path) -> dict[str, list[dict]]:
     except Exception:
         pass
 
-    if raw_tasks is None:
-        if not contract_file.exists():
-            return {}
+    # If state_reader returned nothing but contract_file exists, read it directly.
+    # This handles flat-path callers (tests) and projects not yet migrated to SQLite.
+    if not raw_tasks and contract_file.exists():
         try:
             import yaml  # noqa: F811
             doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
-            raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+            direct = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+            if direct:
+                raw_tasks = direct
         except Exception:
-            return {}
+            pass
 
-    for t in raw_tasks:
+    if not raw_tasks and not contract_file.exists():
+        return {}
+
+    for t in (raw_tasks or []):
         if not isinstance(t, dict):
             continue
         st = str(t.get("status", "todo"))
@@ -1549,15 +1566,18 @@ def review_queue(contract_file: Path) -> list[dict]:
     except Exception:
         pass
 
-    if raw_tasks is None:
-        if not contract_file.exists():
-            return []
+    if not raw_tasks and contract_file.exists():
         try:
             import yaml  # noqa: F811
             doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
-            raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+            direct = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+            if direct:
+                raw_tasks = direct
         except Exception:
-            return []
+            pass
+
+    if raw_tasks is None:
+        return []
 
     queue = []
     for t in raw_tasks:
@@ -2326,7 +2346,14 @@ class Handler(BaseHTTPRequestHandler):
                 result["review_queue_count"] = len(_bv["review_queue"])
             if not snapshot.get("inbox_items"):
                 _inbox_file = self.project_dir / ".superharness" / "inbox.yaml"
-                _items = inbox_items(_inbox_file)
+                # Read YAML directly here: SQLite was empty (not yet migrated),
+                # and calling inbox_items() would loop back to the empty SQLite.
+                try:
+                    import yaml as _yaml
+                    _raw = _yaml.safe_load(_inbox_file.read_text(encoding="utf-8", errors="replace")) if _inbox_file.exists() else None
+                    _items = [i for i in (_raw or []) if isinstance(i, dict)]
+                except Exception:
+                    _items = []
                 result["active_inbox_tasks"] = [
                     i.get("task", i.get("id", "")) for i in _items
                     if i.get("status") in ("pending", "launched", "running")
