@@ -81,3 +81,4 @@
 - 2026-04-26: feat(sqlite-only): state_reader get_top_level_tasks + sqlite_only contract_doc reconstruction without contract.yaml
 - 2026-04-26: feat(sqlite-only): dashboard contract_tasks and inbox_items use state_reader as primary source (YAML fallback remains)
 - 2026-04-26: test(sqlite-only): 32 new tests covering migration v2, parent_id, discussions DAO, yaml_sync dedup, drain no-op, state_reader, and full lifecycle without YAML
+- 2026-04-26: fix(inbox_dao): add model_override param to enqueue() — inbox_enqueue.py was passing it but the DAO didn't accept it, causing TypeError in deadline-check and auto-dispatch flows
