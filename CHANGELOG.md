@@ -86,3 +86,4 @@
 - 2026-04-26: feat(sqlite-only): eliminate all remaining YAML reads — auto_enqueue, recover_failed, clear_resolved_inbox fully SQLite-native; 6 new tests (45 cutover, 126 DB total)
 - 2026-04-26: feat(sqlite-only): board_tasks, review_queue, _set_task_status, _contract_task, _confirm_plan, remove_task all SQLite-primary; 1 new test (46 cutover total) — full Gate 3 implementation complete
 - 2026-04-26: fix(state_reader): add _has_sqlite_db guard in dual mode to skip empty SQLite and fall back to YAML; fix inbox_items/board_tasks/review_queue/board_view to use direct YAML fallback when SQLite is empty
+- 2026-04-26: fix(engine/inbox): add missing model_override and effort_override params to enqueue() — inbox_enqueue.py was passing both but inbox.py didn't accept them, causing TypeError in auto-dispatch and deadline-check flows
