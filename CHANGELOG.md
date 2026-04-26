@@ -84,3 +84,4 @@
 - 2026-04-26: fix(inbox_dao): add model_override param to enqueue() — inbox_enqueue.py was passing it but the DAO didn't accept it, causing TypeError in deadline-check and auto-dispatch flows
 - 2026-04-26: feat(sqlite-only): board_view/contract_owners/plan_proposals use state_reader; inbox_dispatch uses inbox_dao.claim_next() in sqlite_only mode; 7 new tests (120 DB total)
 - 2026-04-26: feat(sqlite-only): eliminate all remaining YAML reads — auto_enqueue, recover_failed, clear_resolved_inbox fully SQLite-native; 6 new tests (45 cutover, 126 DB total)
+- 2026-04-26: feat(sqlite-only): board_tasks, review_queue, _set_task_status, _contract_task, _confirm_plan, remove_task all SQLite-primary; 1 new test (46 cutover total) — full Gate 3 implementation complete

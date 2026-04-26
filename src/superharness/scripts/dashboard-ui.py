@@ -1132,30 +1132,71 @@ def plan_proposals(harness_dir: Path) -> list[dict]:
 
 
 def _set_task_status(harness_dir: Path, task_id: str, to_status: str, from_status: str | None = None) -> dict:
-    """Set a contract task status, optionally requiring it to be in from_status first."""
-    import yaml  # noqa: F811
+    """Set a contract task status. Writes to SQLite first, then YAML (dual) or YAML-only fallback."""
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    contract_file = harness_dir / "contract.yaml"
+    project_dir = str(harness_dir.parent)
+
+    # SQLite-primary write
+    sqlite_ok = False
     try:
-        doc = yaml.safe_load(contract_file.read_text()) or {}
-        found = False
-        for t in doc.get("tasks") or []:
-            if isinstance(t, dict) and t.get("id") == task_id:
-                if from_status and t.get("status") != from_status:
-                    return {"ok": False, "error": f"task {task_id} is {t.get('status')!r}, expected {from_status!r}"}
-                t["status"] = to_status
-                t[f"{to_status}_at"] = now
-                found = True
-                break
-        if not found:
-            return {"ok": False, "error": f"task {task_id} not found"}
-        contract_file.write_text(yaml.dump(doc, default_flow_style=False, sort_keys=False))
+        from superharness.engine.db import get_connection, init_db
+        from superharness.engine import tasks_dao
+        _conn = get_connection(project_dir)
+        init_db(_conn)
+        task_row = tasks_dao.get(_conn, task_id)
+        if task_row is not None:
+            if from_status and task_row.status != from_status:
+                _conn.close()
+                return {"ok": False, "error": f"task {task_id} is {task_row.status!r}, expected {from_status!r}"}
+            tasks_dao.update(_conn, task_id, version=task_row.version, changes={"status": to_status})
+            _conn.commit()
+            sqlite_ok = True
+        _conn.close()
+    except Exception:
+        pass
+
+    # YAML write (dual mode or sole source)
+    contract_file = harness_dir / "contract.yaml"
+    if contract_file.exists():
+        try:
+            import yaml  # noqa: F811
+            doc = yaml.safe_load(contract_file.read_text()) or {}
+            found = False
+            for t in doc.get("tasks") or []:
+                if isinstance(t, dict) and t.get("id") == task_id:
+                    if from_status and t.get("status") != from_status and not sqlite_ok:
+                        return {"ok": False, "error": f"task {task_id} is {t.get('status')!r}, expected {from_status!r}"}
+                    t["status"] = to_status
+                    t[f"{to_status}_at"] = now
+                    found = True
+                    break
+            if found:
+                contract_file.write_text(yaml.dump(doc, default_flow_style=False, sort_keys=False))
+                return {"ok": True, "task": task_id, "status": to_status}
+        except Exception as e:
+            if not sqlite_ok:
+                return {"ok": False, "error": str(e)}
+
+    if sqlite_ok:
         return {"ok": True, "task": task_id, "status": to_status}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+    return {"ok": False, "error": f"task {task_id} not found"}
 
 
 def _contract_task(harness_dir: Path, task_id: str) -> dict | None:
+    """Fetch a single task by ID. SQLite-primary; YAML fallback."""
+    project_dir = str(harness_dir.parent)
+    try:
+        from dataclasses import asdict
+        from superharness.engine.db import get_connection, init_db
+        from superharness.engine import tasks_dao
+        _conn = get_connection(project_dir)
+        init_db(_conn)
+        row = tasks_dao.get(_conn, task_id)
+        _conn.close()
+        if row is not None:
+            return asdict(row)
+    except Exception:
+        pass
     contract_file = harness_dir / "contract.yaml"
     if not contract_file.exists():
         return None
@@ -1308,9 +1349,33 @@ def _confirm_plan(harness_dir: Path, task_id: str) -> dict:
     contract_file = harness_dir / "contract.yaml"
     handoff_dir = harness_dir / "handoffs"
     errors = []
+    sqlite_ok = False
 
-    # Update contract task status plan_proposed -> todo
-    if contract_file.exists():
+    # SQLite-primary: transition plan_proposed -> todo
+    project_dir = str(harness_dir.parent)
+    try:
+        from superharness.engine.db import get_connection, init_db
+        from superharness.engine import tasks_dao
+        _conn = get_connection(project_dir)
+        init_db(_conn)
+        task_row = tasks_dao.get(_conn, task_id)
+        if task_row is not None:
+            if task_row.status == "plan_proposed":
+                tasks_dao.update(
+                    _conn, task_id, version=task_row.version,
+                    changes={"status": "todo"},
+                )
+                _conn.commit()
+                sqlite_ok = True
+            else:
+                errors.append(f"task {task_id} is {task_row.status!r}, expected 'plan_proposed'")
+        _conn.close()
+    except Exception as e:
+        errors.append(f"sqlite update error: {e}")  # shipguard:ignore PY-007
+
+    # YAML fallback for contract update (dual-write / yaml-only modes)
+    backend = os.environ.get("STATE_BACKEND", "yaml_only")
+    if backend != "sqlite_only" and contract_file.exists():
         try:
             doc = yaml.safe_load(contract_file.read_text()) or {}
             tasks = doc.get("tasks", []) or []
@@ -1324,10 +1389,11 @@ def _confirm_plan(harness_dir: Path, task_id: str) -> dict:
                     break
             if found:
                 contract_file.write_text(yaml.dump(doc, default_flow_style=False, allow_unicode=True))
-            else:
+            elif not sqlite_ok:
                 errors.append(f"task {task_id} not found in plan_proposed status")
         except Exception as e:
-            errors.append(f"contract update error: {e}")  # shipguard:ignore PY-007
+            if not sqlite_ok:
+                errors.append(f"contract update error: {e}")  # shipguard:ignore PY-007
 
     # Update matching handoff: add plan_gate confirmation
     if handoff_dir.exists():
@@ -1405,15 +1471,10 @@ def watcher_config(project_dir: Path) -> dict:
 
 
 def board_tasks(contract_file: Path) -> dict[str, list[dict]]:
-    """Group contract tasks by board column (todo/plan/active/review/done/stopped)."""
-    if not contract_file.exists():
-        return {}
-    try:
-        import yaml  # noqa: F811
-        doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
-    except Exception:
-        return {}
+    """Group contract tasks by board column (todo/plan/active/review/done/stopped).
 
+    Prefers state_reader (SQLite-aware); falls back to YAML.
+    """
     _STATUS_TO_COL: dict[str, str] = {
         "todo": "todo",
         "plan_proposed": "plan",
@@ -1429,12 +1490,29 @@ def board_tasks(contract_file: Path) -> dict[str, list[dict]]:
         "failed": "done",
         "stopped": "stopped",
     }
-
     columns: dict[str, list[dict]] = {
         "todo": [], "plan": [], "active": [], "review": [], "done": [], "stopped": []
     }
 
-    for t in doc.get("tasks") or []:
+    raw_tasks: list[dict] | None = None
+    project_dir = str(contract_file.parent.parent)
+    try:
+        from superharness.engine import state_reader as _sr
+        raw_tasks = _sr.get_top_level_tasks(project_dir)
+    except Exception:
+        pass
+
+    if raw_tasks is None:
+        if not contract_file.exists():
+            return {}
+        try:
+            import yaml  # noqa: F811
+            doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
+            raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+        except Exception:
+            return {}
+
+    for t in raw_tasks:
         if not isinstance(t, dict):
             continue
         st = str(t.get("status", "todo"))
@@ -1451,15 +1529,10 @@ def board_tasks(contract_file: Path) -> dict[str, list[dict]]:
 
 
 def review_queue(contract_file: Path) -> list[dict]:
-    """Return tasks in review states ordered by urgency (review_failed first)."""
-    if not contract_file.exists():
-        return []
-    try:
-        import yaml  # noqa: F811
-        doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
-    except Exception:
-        return []
+    """Return tasks in review states ordered by urgency (review_failed first).
 
+    Prefers state_reader (SQLite-aware); falls back to YAML.
+    """
     _REVIEW_STATUSES = {"report_ready", "review_requested", "review_passed", "review_failed"}
     _URGENCY = {
         "review_failed": 0,
@@ -1468,8 +1541,26 @@ def review_queue(contract_file: Path) -> list[dict]:
         "review_passed": 3,
     }
 
+    raw_tasks: list[dict] | None = None
+    project_dir = str(contract_file.parent.parent)
+    try:
+        from superharness.engine import state_reader as _sr
+        raw_tasks = _sr.get_top_level_tasks(project_dir)
+    except Exception:
+        pass
+
+    if raw_tasks is None:
+        if not contract_file.exists():
+            return []
+        try:
+            import yaml  # noqa: F811
+            doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
+            raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+        except Exception:
+            return []
+
     queue = []
-    for t in doc.get("tasks") or []:
+    for t in raw_tasks:
         if not isinstance(t, dict):
             continue
         st = str(t.get("status", ""))
@@ -1776,20 +1867,35 @@ class Handler(BaseHTTPRequestHandler):
                 return ({"error": "missing task id"}, 400)
             harness_dir = self.project_dir / ".superharness"
             contract_file = harness_dir / "contract.yaml"
+            sqlite_removed = False
             try:
-                import yaml as _yaml
-                with open(contract_file) as _f:
-                    _contract = _yaml.safe_load(_f)
-                _tasks = _contract.get("tasks", [])
-                _before = len(_tasks)
-                _contract["tasks"] = [t for t in _tasks if t.get("id") != task_id]
-                if len(_contract["tasks"]) == _before:
-                    return ({"error": f"task '{task_id}' not found"}, 404)
-                with open(contract_file, "w") as _f:
-                    _yaml.safe_dump(_contract, _f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+                from superharness.engine.db import get_connection, init_db
+                _conn = get_connection(str(self.project_dir))
+                init_db(_conn)
+                _rc = _conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,)).rowcount
+                _conn.commit()
+                _conn.close()
+                sqlite_removed = _rc > 0
+            except Exception:
+                pass
+            yaml_removed = False
+            if contract_file.exists():
+                try:
+                    import yaml as _yaml
+                    with open(contract_file) as _f:
+                        _contract = _yaml.safe_load(_f)
+                    _tasks = _contract.get("tasks", [])
+                    _before = len(_tasks)
+                    _contract["tasks"] = [t for t in _tasks if t.get("id") != task_id]
+                    yaml_removed = len(_contract["tasks"]) < _before
+                    if yaml_removed:
+                        with open(contract_file, "w") as _f:
+                            _yaml.safe_dump(_contract, _f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+                except Exception:
+                    pass
+            if sqlite_removed or yaml_removed:
                 return {"ok": True, "removed": task_id}, 200
-            except Exception as exc:
-                return ({"error": str(exc)}, 500)
+            return ({"error": f"task '{task_id}' not found"}, 404)
 
         if action.startswith("set_owner:"):
             parts = action.split(":")
