@@ -263,13 +263,17 @@ def version_sanity(project_dir: Path) -> dict:
 
 
 def inbox_items(inbox_file: Path) -> list[dict]:
-    """Read inbox items using a proper YAML parser with non-blocking file access."""
+    """Read inbox items. Prefers state_reader (SQLite-aware); falls back to YAML."""
+    project_dir = str(inbox_file.parent.parent)
+    try:
+        from superharness.engine import state_reader as _sr
+        return _sr.get_inbox_items(project_dir)
+    except Exception:
+        pass
     if not inbox_file.exists():
         return []
     try:
         import yaml
-        # fcntl is POSIX-only; on Windows fall back to a plain read (good
-        # enough for the UI and avoids silently returning [] on import error).
         try:
             import fcntl  # type: ignore[import-not-found]
         except ImportError:
@@ -285,11 +289,9 @@ def inbox_items(inbox_file: Path) -> list[dict]:
                     content = f.read()
             else:
                 content = f.read()
-
         items = yaml.safe_load(content)
         return items if isinstance(items, list) else []
     except Exception:
-        # Fallback if YAML is being written at this exact moment
         return []
 
 
@@ -987,31 +989,39 @@ def contract_id(contract_file: Path) -> str:
 
 
 def contract_tasks(contract_file: Path) -> list[dict]:
-    """Return all contract tasks with id, title, status, owner."""
-    if not contract_file.exists():
-        return []
+    """Return all top-level contract tasks with id, title, status, owner.
+
+    Prefers state_reader (SQLite-aware, top_level_only=True); falls back to YAML.
+    """
+    project_dir = str(contract_file.parent.parent)
+    raw_tasks: list[dict] = []
     try:
-        import yaml
-        doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
-        tasks = []
-        for t in doc.get("tasks") or []:
-            if not isinstance(t, dict):
-                continue
-            tasks.append({
-                "id": str(t.get("id", "")),
-                "title": str(t.get("title", "")),
-                "status": str(t.get("status", "todo")),
-                "owner": str(t.get("owner", "")),
-                "review_target": _review_target_for_owner(str(t.get("owner", ""))) if str(t.get("status", "todo")) == "review_requested" else "",
-                "verified": bool(t.get("verified", False)),
-                "workflow": str(t.get("workflow", "")),
-                "scheduled_after": str(t.get("scheduled_after", "")),
-                "due_by": str(t.get("due_by", "")),
-                "depends_on": (t.get("blocked_by") or t.get("depends_on") or []) if isinstance(t.get("blocked_by") or t.get("depends_on"), list) else [x.strip() for x in str(t.get("blocked_by") or t.get("depends_on") or "").strip("[]").split(",") if x.strip()],
-            })
-        return tasks
+        from superharness.engine import state_reader as _sr
+        raw_tasks = _sr.get_top_level_tasks(project_dir)
     except Exception:
-        return []
+        if contract_file.exists():
+            try:
+                import yaml
+                doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
+                raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+            except Exception:
+                pass
+
+    tasks = []
+    for t in raw_tasks:
+        tasks.append({
+            "id": str(t.get("id", "")),
+            "title": str(t.get("title", "")),
+            "status": str(t.get("status", "todo")),
+            "owner": str(t.get("owner", "")),
+            "review_target": _review_target_for_owner(str(t.get("owner", ""))) if str(t.get("status", "todo")) == "review_requested" else "",
+            "verified": bool(t.get("verified", False)),
+            "workflow": str(t.get("workflow", "")),
+            "scheduled_after": str(t.get("scheduled_after", "")),
+            "due_by": str(t.get("due_by", "")),
+            "depends_on": (t.get("blocked_by") or t.get("depends_on") or []) if isinstance(t.get("blocked_by") or t.get("depends_on"), list) else [x.strip() for x in str(t.get("blocked_by") or t.get("depends_on") or "").strip("[]").split(",") if x.strip()],
+        })
+    return tasks
 
 
 def pending_approvals(handoff_dir: Path) -> list[dict]:
@@ -2269,7 +2279,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 text = task_instructions(self.project_dir, task_id)
-                # Include task metadata for dispatch preview from SQLite
+                # Include task metadata for dispatch preview (SQLite, then contract.yaml fallback)
                 task_meta = {}
                 conn = self._db_conn()
                 try:
@@ -2278,6 +2288,11 @@ class Handler(BaseHTTPRequestHandler):
                         task_meta = data
                 finally:
                     conn.close()
+                if not task_meta:
+                    for t in contract_tasks(self.project_dir / ".superharness" / "contract.yaml"):
+                        if t.get("id") == task_id:
+                            task_meta = t
+                            break
                 self._json({"task": task_id, "instructions": text, "task_meta": task_meta})
             except Exception as exc:
                 self._json({"error": str(exc)}, 500)

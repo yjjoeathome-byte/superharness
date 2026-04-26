@@ -74,3 +74,10 @@
 - 2026-04-26: chore(soak): commit Gate 2 soak log for remote agent confirmation at 06:45 UTC 2026-04-27
 - 2026-04-26 (v1.36.0): feat(release): bump to v1.36.0 — parity panel, inbox dedup guard, _check_inbox active-only scope, Gate 2 soak monitor
 - 2026-04-26: fix(dashboard): parity badge now shows ok/drift based on mismatched=0 criteria (Gate 2), not strict healthy flag (Gate 3); only_in_db gaps no longer trigger drift badge
+- 2026-04-26: feat(sqlite-only): schema migration v2 — parent_id on tasks (F10), discussions + discussion_rounds tables, UNIQUE partial index on yaml_sync_queue (F8)
+- 2026-04-26: feat(sqlite-only): yaml_sync drain no-op in sqlite_only mode — marks ops applied without writing YAML, lag stays zero post-cutover
+- 2026-04-26: feat(sqlite-only): tasks_dao top_level_only filter — get_all(top_level_only=True) returns WHERE parent_id IS NULL, separating subtasks from top-level tasks
+- 2026-04-26: feat(sqlite-only): discussions_dao — new DAO for discussions and discussion_rounds tables
+- 2026-04-26: feat(sqlite-only): state_reader get_top_level_tasks + sqlite_only contract_doc reconstruction without contract.yaml
+- 2026-04-26: feat(sqlite-only): dashboard contract_tasks and inbox_items use state_reader as primary source (YAML fallback remains)
+- 2026-04-26: test(sqlite-only): 32 new tests covering migration v2, parent_id, discussions DAO, yaml_sync dedup, drain no-op, state_reader, and full lifecycle without YAML
