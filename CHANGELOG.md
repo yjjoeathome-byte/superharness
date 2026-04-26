@@ -88,3 +88,4 @@
 - 2026-04-26: fix(state_reader): add _has_sqlite_db guard in dual mode to skip empty SQLite and fall back to YAML; fix inbox_items/board_tasks/review_queue/board_view to use direct YAML fallback when SQLite is empty
 - 2026-04-26: fix(engine/inbox): add missing model_override and effort_override params to enqueue() — inbox_enqueue.py was passing both but inbox.py didn't accept them, causing TypeError in auto-dispatch and deadline-check flows
 - 2026-04-26: chore(release): bump version to 1.37.0
+- 2026-04-26: fix(dashboard): guard state_reader calls behind _in_harness check — prevents CI from resolving project_dir to repo root and returning real tasks for missing-file tests

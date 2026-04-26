@@ -1009,17 +1009,22 @@ def contract_tasks(contract_file: Path) -> list[dict]:
     """
     project_dir = str(contract_file.parent.parent)
     raw_tasks: list[dict] = []
-    try:
-        from superharness.engine import state_reader as _sr
-        raw_tasks = _sr.get_top_level_tasks(project_dir)
-    except Exception:
-        if contract_file.exists():
-            try:
-                import yaml
-                doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
-                raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
-            except Exception:
-                pass
+    # Only use state_reader when contract_file is at the canonical location
+    # (<project>/.superharness/contract.yaml). Flat/test paths get direct YAML only.
+    _in_harness = contract_file.parent.name == ".superharness" and contract_file.parent.exists()
+    if _in_harness:
+        try:
+            from superharness.engine import state_reader as _sr
+            raw_tasks = _sr.get_top_level_tasks(project_dir)
+        except Exception:
+            pass
+    if not raw_tasks and contract_file.exists():
+        try:
+            import yaml
+            doc = yaml.safe_load(contract_file.read_text(encoding="utf-8", errors="replace")) or {}
+            raw_tasks = [t for t in (doc.get("tasks") or []) if isinstance(t, dict)]
+        except Exception:
+            pass
 
     tasks = []
     for t in raw_tasks:
@@ -1255,11 +1260,13 @@ def board_view(contract_file: Path) -> dict:
 
     raw_tasks: list[dict] | None = None
     project_dir = str(contract_file.parent.parent)
-    try:
-        from superharness.engine import state_reader as _sr
-        raw_tasks = _sr.get_top_level_tasks(project_dir)
-    except Exception:
-        pass
+    _in_harness = contract_file.parent.name == ".superharness" and contract_file.parent.exists()
+    if _in_harness:
+        try:
+            from superharness.engine import state_reader as _sr
+            raw_tasks = _sr.get_top_level_tasks(project_dir)
+        except Exception:
+            pass
 
     if not raw_tasks and contract_file.exists():
         try:
@@ -1508,14 +1515,14 @@ def board_tasks(contract_file: Path) -> dict[str, list[dict]]:
 
     raw_tasks: list[dict] | None = None
     project_dir = str(contract_file.parent.parent)
-    try:
-        from superharness.engine import state_reader as _sr
-        raw_tasks = _sr.get_top_level_tasks(project_dir)
-    except Exception:
-        pass
+    _in_harness = contract_file.parent.name == ".superharness" and contract_file.parent.exists()
+    if _in_harness:
+        try:
+            from superharness.engine import state_reader as _sr
+            raw_tasks = _sr.get_top_level_tasks(project_dir)
+        except Exception:
+            pass
 
-    # If state_reader returned nothing but contract_file exists, read it directly.
-    # This handles flat-path callers (tests) and projects not yet migrated to SQLite.
     if not raw_tasks and contract_file.exists():
         try:
             import yaml  # noqa: F811
@@ -1560,11 +1567,13 @@ def review_queue(contract_file: Path) -> list[dict]:
 
     raw_tasks: list[dict] | None = None
     project_dir = str(contract_file.parent.parent)
-    try:
-        from superharness.engine import state_reader as _sr
-        raw_tasks = _sr.get_top_level_tasks(project_dir)
-    except Exception:
-        pass
+    _in_harness = contract_file.parent.name == ".superharness" and contract_file.parent.exists()
+    if _in_harness:
+        try:
+            from superharness.engine import state_reader as _sr
+            raw_tasks = _sr.get_top_level_tasks(project_dir)
+        except Exception:
+            pass
 
     if not raw_tasks and contract_file.exists():
         try:
