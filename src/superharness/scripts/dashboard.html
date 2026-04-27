@@ -37,21 +37,20 @@
     .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
     .task-row { display:flex; flex-direction:column; align-items:flex-start; padding:20px 0; border-bottom:1px solid var(--line); gap:12px; }
     .task-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .task-actions .pill.status-pill { width:auto; height:auto; white-space:nowrap; cursor:default; }
     .task-actions button, .task-actions select, .task-actions .pill {
-      width: 140px;
-      height: 36px;
+      width: auto;
+      height: auto;
       box-sizing: border-box;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       font-size: 11px;
-      padding: 0 8px;
+      padding: 5px 12px;
       margin: 0;
       text-align: center;
-      overflow: hidden;
-      text-overflow: ellipsis;
       white-space: nowrap;
-      border-radius: 8px;
+      border-radius: 6px;
       background: var(--btn);
       border: 1px solid var(--line);
       color: var(--text);
@@ -131,13 +130,17 @@
       <span class="k">refreshed</span> <span class="v" id="ts"         style="margin-top:0;font-size:11px;color:var(--muted)">-</span>
     </div>
     <div class="card" style="margin-top:10px;">
-      <h2>watcher control</h2>
-      <div class="watcher-health" id="watcherHealth">-</div>
-      <div class="watcher-health" id="heartbeat">-</div>
-      <div class="agent-health-pills" id="agentHealthPills"></div>
-      <div class="actions">
-        <button onclick="act('watcher_start')">Start watcher</button>
-        <button onclick="act('watcher_restart')">Restart watcher</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none" onclick="togglePanel('watcherControlBody',this)">
+        <h2 style="margin:0">watcher control</h2><span style="color:var(--muted);font-size:11px">▸</span>
+      </div>
+      <div id="watcherControlBody" style="display:none;margin-top:8px">
+        <div class="watcher-health" id="watcherHealth">-</div>
+        <div class="watcher-health" id="heartbeat">-</div>
+        <div class="agent-health-pills" id="agentHealthPills"></div>
+        <div class="actions">
+          <button onclick="act('watcher_start')">Start watcher</button>
+          <button onclick="act('watcher_restart')">Restart watcher</button>
+        </div>
       </div>
     </div>
 
@@ -177,50 +180,60 @@
     </div>
 
     <div class="card" style="margin-top:10px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none;margin-bottom:6px" onclick="togglePanel('workQueueBody',this)">
         <h2 style="margin:0">active work queue</h2>
-        <span class="small" id="inboxQueueNote" style="color:var(--muted);font-size:11px;">active tasks only</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="small" id="inboxQueueNote" style="color:var(--muted);font-size:11px;">active tasks only</span>
+          <span style="color:var(--muted);font-size:11px">▾</span>
+        </div>
       </div>
-      <div id="ownerFilter" style="margin-bottom:8px;"></div>
-      <div id="counts"></div>
-      <div class="inbox-detail" id="inboxDetail" style="display:none">
-        <div id="inboxRows"></div>
+      <div id="workQueueBody">
+        <div id="ownerFilter" style="margin-bottom:8px;"></div>
+        <div class="actions" style="margin-bottom:8px;">
+          <button onclick="act('dispatch_print_codex')">Dispatch preview codex</button>
+          <button onclick="act('dispatch_print_claude')">Dispatch preview claude</button>
+          <button onclick="act('recover_retry')">Recover stale → retry</button>
+          <button onclick="act('recover_failed')">Recover failed tasks</button>
+          <button onclick="act('normalize_stale')">Normalize stale</button>
+          <button onclick="clearResolvedInbox()" id="clearResolvedBtn" style="display:none">Clear resolved</button>
+        </div>
+        <div id="counts"></div>
+        <div class="inbox-detail" id="inboxDetail" style="display:none">
+          <div id="inboxRows"></div>
+        </div>
+        <div class="status" id="actionStatus">ready</div>
       </div>
-      <div class="actions">
-        <button onclick="act('dispatch_print_codex')">Dispatch preview codex</button>
-        <button onclick="act('dispatch_print_claude')">Dispatch preview claude</button>
-        <button onclick="act('recover_retry')">Recover stale → retry</button>
-        <button onclick="act('recover_failed')">Recover failed tasks</button>
-        <button onclick="act('normalize_stale')">Normalize stale</button>
-        <button onclick="clearResolvedInbox()" id="clearResolvedBtn" style="display:none">Clear resolved</button>
-      </div>
-      <div class="status" id="actionStatus">ready</div>
     </div>
 
     <div class="card" style="margin-top:10px;" id="taskOverviewCard">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;cursor:pointer;user-select:none" onclick="toggleTaskOverview()">
-        <h2 style="margin:0">task overview</h2>
+        <h2 style="margin:0">task overview (nodes)</h2>
         <div style="display:flex;align-items:center;gap:8px">
           <span class="small" id="taskOverviewCount" style="color:var(--muted)">-</span>
-          <button id="taskOverviewReflow" onclick="event.stopPropagation();reflowTaskOverview()" style="font-size:11px;padding:2px 8px" title="Re-render dependency graph">⟳ reflow</button>
-          <span id="taskOverviewArrow" style="color:var(--muted);font-size:11px">▾</span>
+          <button id="taskOverviewReflow" onclick="event.stopPropagation();reflowTaskOverview()" style="font-size:11px;padding:2px 8px;display:none" title="Re-render dependency graph">⟳ reflow</button>
+          <span id="taskOverviewArrow" style="color:var(--muted);font-size:11px">▸</span>
         </div>
       </div>
-      <div id="taskOverviewBody">
+      <div id="taskOverviewBody" style="display:none">
         <div id="depGraphRender" style="overflow-x:auto;min-height:60px;"></div>
       </div>
     </div>
 
     <div class="card" style="margin-top:10px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-        <h2 style="margin:0">tasks</h2>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;" id="tasksHeader">
+        <div style="display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none" onclick="togglePanel('tasksBody',document.getElementById('tasksHeader'))">
+          <h2 style="margin:0">tasks</h2>
+          <span style="color:var(--muted);font-size:11px">▾</span>
+        </div>
         <div class="view-toggle">
           <span class="view-btn active" id="listViewBtn" onclick="setView('list')">☰ list</span>
           <span class="view-btn" id="boardViewBtn" onclick="setView('board')">▦ board</span>
         </div>
       </div>
-      <div id="taskFilterPills" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>
-      <div id="contractTaskList">-</div>
+      <div id="tasksBody">
+        <div id="taskFilterPills" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>
+        <div id="contractTaskList">-</div>
+      </div>
     </div>
     <div class="card" style="margin-top:10px; display:none;" id="boardViewCard">
       <h2>board view</h2>
@@ -228,21 +241,30 @@
     </div>
 
     <div class="card" style="margin-top:10px;">
-      <h2>contract owners</h2>
-      <div id="ownersList" style="margin-bottom:8px;"></div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <input id="newOwnerInput" type="text" placeholder="new-agent-name" style="background:var(--btn);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;font-family:inherit;" />
-        <button onclick="addOwner()">Add owner</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none" onclick="togglePanel('ownersBody',this)">
+        <h2 style="margin:0">contract owners</h2><span style="color:var(--muted);font-size:11px">▸</span>
       </div>
-      <div class="small" id="ownerStatus" style="margin-top:4px;"></div>
+      <div id="ownersBody" style="display:none;margin-top:8px">
+        <div id="ownersList" style="margin-bottom:8px;"></div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input id="newOwnerInput" type="text" placeholder="new-agent-name" style="background:var(--btn);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;font-family:inherit;" />
+          <button onclick="addOwner()">Add owner</button>
+        </div>
+        <div class="small" id="ownerStatus" style="margin-top:4px;"></div>
+      </div>
     </div>
 
     <div class="card" style="margin-top:10px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none" onclick="togglePanel('activityBody',this)">
         <h2 style="margin:0">activity feed</h2>
-        <span class="small" id="activityCount" style="color:var(--muted)"></span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="small" id="activityCount" style="color:var(--muted)"></span>
+          <span style="color:var(--muted);font-size:11px">▸</span>
+        </div>
       </div>
-      <div id="activityFeed" style="max-height:200px;overflow-y:auto;font-size:12px;font-family:monospace;"></div>
+      <div id="activityBody" style="display:none;margin-top:8px">
+        <div id="activityFeed" style="max-height:200px;overflow-y:auto;font-size:12px;font-family:monospace;"></div>
+      </div>
     </div>
 
     <div class="card" style="margin-top:10px;">
@@ -529,12 +551,12 @@ async function loadInboxDetail(status) {
     for (const disc of discussions) {
       const participants = (disc.participants || []).join(', ');
       const topic = disc.topic || disc.id || '';
-      const discBadge = `<span style="background:var(--accent);color:#000;font-size:10px;padding:1px 5px;border-radius:3px;font-weight:700">discussion</span>`;
-      const roundBadge = `<span class="pill" style="background:var(--btn);border-color:var(--ok);color:var(--ok);cursor:default">● in progress — round ${disc.current_round||'?'}/${disc.max_rounds||'?'}</span>`;
+      const discBadge = `<span style="background:#f59e0b;color:#000;font-size:10px;padding:2px 6px;border-radius:3px;font-weight:700">discussion</span>`;
+      const roundBadge = `<span class="pill status-pill" style="border-color:var(--ok);color:var(--ok)">● in progress — round ${disc.current_round||'?'}/${disc.max_rounds||'?'}</span>`;
       const cancelBtn = `<button onclick="act('cancel_discussion:${disc.id}')" class="bad">Cancel</button>`;
       const row = document.createElement('div');
       row.className = 'task-row';
-      row.style.borderLeft = '3px solid var(--accent)';
+      row.style.borderLeft = '3px solid #f59e0b';
       row.innerHTML = `
         <div class="task-actions">
           ${roundBadge}

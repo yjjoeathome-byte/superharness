@@ -49,7 +49,7 @@ def _ensure_python_with_yaml() -> None:
     os.execve(str(venv_python), [str(venv_python), str(Path(__file__).resolve()), *sys.argv[1:]], env)
 
 
-HTML = (Path(__file__).parent / "dashboard.html").read_text()
+HTML = (Path(__file__).parent / "dashboard.html").read_text(encoding="utf-8")
 
 # Registry of known agent names — add new agents here as the ecosystem grows.
 KNOWN_AGENTS: list[str] = ["claude-code", "codex-cli", "gemini-cli"]
@@ -2357,8 +2357,9 @@ class Handler(BaseHTTPRequestHandler):
             _contract_file = self.project_dir / ".superharness" / "contract.yaml"
             result["contract_id"] = contract_id(_contract_file)
 
-            # YAML fallback: fill board/review/inbox when SQLite tables are empty
+            # YAML fallback: fill contract_tasks/board/review when SQLite tables are empty
             if not snapshot.get("contract_tasks"):
+                result["contract_tasks"] = contract_tasks(_contract_file)
                 _bv = board_view(_contract_file)
                 result["board_columns"] = _bv["columns"]
                 _rq_full = review_queue(_contract_file)
