@@ -120,3 +120,4 @@
 - 2026-04-27: fix(dashboard): tasks panel view toggle is now a single button that cycles between list and board views
 - 2026-04-27: fix(dashboard): report_ready status added to review group in STATUS_GROUPS — fixes list view showing 8 todos (was counting report_ready as todo) and review count mismatch with board view
 - 2026-04-27: chore(soak): update sqlite soak log — 121 samples, 89.3% pass rate
+- 2026-04-27: fix(dashboard): active work queue restored table layout with columns id, task, to, priority, launched_at, timer, reason + action buttons; fixed field mapping task_id/target_agent
