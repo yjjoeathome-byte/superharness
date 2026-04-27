@@ -114,3 +114,4 @@
 - 2026-04-27: fix(dashboard): tasks panel collapse arrow moved to far right (after view-toggle)
 - 2026-04-27: fix(dashboard): board view and list view now show same tasks — board_columns uses consistent status→column mapping (active/plan/review/done/stopped), JS BOARD_COL_LABELS key in_progress→active
 - 2026-04-27: fix(dashboard): board view applies same owner filter as list view; reloads when filter changes
+- 2026-04-27: fix(dashboard): board view now uses cached latestStatus.board_columns instead of /api/board fetch — ensures identical task counts as list view
