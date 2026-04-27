@@ -98,7 +98,7 @@ def get_dashboard_status_snapshot(conn: sqlite3.Connection, project_dir: str) ->
         "in_progress": "active", "launched": "active", "running": "active",
         "report_ready": "review", "review_requested": "review",
         "review_passed": "review", "review_failed": "review",
-        "done": "done", "failed": "done",
+        "done": "done", "failed": "done", "archived": "done",
         "stopped": "stopped",
     }
     board_columns: dict[str, list[dict[str, Any]]] = {

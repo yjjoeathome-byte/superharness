@@ -99,7 +99,6 @@
     .agent-pill { display:inline-flex; align-items:center; gap:6px; font-size:11px; padding:4px 10px; border-radius:6px; background:var(--btn); border:1px solid var(--line); }
     .live-badge { display:inline-block; font-size:10px; padding:1px 6px; border-radius:999px; background:#ef444422; color:var(--bad); border:1px solid var(--bad); animation:pulse 1.5s ease-in-out infinite; }
     @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
-    .view-toggle { display:flex; gap:6px; margin-bottom:8px; align-items:center; }
     .view-btn { font-size:11px; padding:2px 10px; border-radius:6px; cursor:pointer; border:1px solid var(--line); background:var(--btn); color:var(--muted); }
     .view-btn.active { background:var(--btn2); color:#fff; border-color:#4a6fa5; }
     .adapter-node { background:var(--bg); border:2px solid var(--ok); border-radius:10px; padding:10px; position:relative; }
@@ -223,10 +222,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;" id="tasksHeader">
         <h2 style="margin:0;cursor:pointer;user-select:none" onclick="togglePanel('tasksBody',document.getElementById('tasksHeader'))">tasks</h2>
         <div style="display:flex;align-items:center;gap:10px">
-          <div class="view-toggle">
-            <span class="view-btn active" id="listViewBtn" onclick="setView('list')">☰ list</span>
-            <span class="view-btn" id="boardViewBtn" onclick="setView('board')">▦ board</span>
-          </div>
+          <span class="view-btn active" id="viewToggleBtn" onclick="setView(_currentView==='list'?'board':'list')">☰ list</span>
           <span style="color:var(--muted);font-size:11px;cursor:pointer;user-select:none" onclick="togglePanel('tasksBody',document.getElementById('tasksHeader'))">▾</span>
         </div>
       </div>
@@ -1383,8 +1379,8 @@ let _currentView = 'list';
 
 function setView(v) {
   _currentView = v;
-  document.getElementById('listViewBtn').className = 'view-btn' + (v==='list' ? ' active' : '');
-  document.getElementById('boardViewBtn').className = 'view-btn' + (v==='board' ? ' active' : '');
+  const tb = document.getElementById('viewToggleBtn');
+  if (tb) { tb.textContent = v === 'list' ? '▦ board' : '☰ list'; tb.className = 'view-btn'; }
   document.getElementById('contractTaskList').style.display = v === 'list' ? '' : 'none';
   document.getElementById('taskFilterPills').style.display = v === 'list' ? '' : 'none';
   document.getElementById('boardViewCard').style.display = v === 'board' ? '' : 'none';
