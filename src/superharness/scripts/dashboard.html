@@ -519,6 +519,7 @@ function toggleOwner(owner, checked) {
   }
   rebuildOwnerCheckboxes();
   refresh();
+  if (_currentView === 'board') loadBoardView();
 }
 
 async function selectStatus(k) {
@@ -1406,7 +1407,11 @@ async function loadBoardView() {
     const d = await api('/api/board');
     el.innerHTML = '';
     for (const [col, meta] of Object.entries(BOARD_COL_LABELS)) {
-      const tasks = (d.columns || {})[col] || [];
+      let tasks = (d.columns || {})[col] || [];
+      // Apply same owner filter as list view
+      if (selectedOwners.size > 0) {
+        tasks = tasks.filter(t => selectedOwners.has(t.owner));
+      }
       const div = document.createElement('div');
       div.className = 'board-col';
       const header = `<div class="board-col-header"><span style="color:${meta.color}">${meta.label}</span><span class="board-col-count">${tasks.length}</span></div>`;
