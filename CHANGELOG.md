@@ -118,3 +118,4 @@
 - 2026-04-27: fix(model-router): sync gemini-cli model IDs with adapter manifest — MODEL_MAP and models.yaml now use full IDs (gemini-2.0-flash/pro, gemini-ultra) instead of short aliases
 - 2026-04-27: fix(dashboard): archived tasks now map to done column — board todo count was 93 (inflated by 86 archived tasks), now correctly shows 7
 - 2026-04-27: fix(dashboard): tasks panel view toggle is now a single button that cycles between list and board views
+- 2026-04-27: fix(dashboard): report_ready status added to review group in STATUS_GROUPS — fixes list view showing 8 todos (was counting report_ready as todo) and review count mismatch with board view
