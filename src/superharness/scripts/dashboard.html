@@ -130,9 +130,9 @@
     </div>
     <div class="card" style="margin-top:10px;">
       <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none" onclick="togglePanel('watcherControlBody',this)">
-        <h2 style="margin:0">watcher control</h2><span style="color:var(--muted);font-size:11px">▸</span>
+        <h2 style="margin:0">watcher control</h2><span style="color:var(--muted);font-size:11px">▾</span>
       </div>
-      <div id="watcherControlBody" style="display:none;margin-top:8px">
+      <div id="watcherControlBody" style="margin-top:8px">
         <div class="watcher-health" id="watcherHealth">-</div>
         <div class="watcher-health" id="heartbeat">-</div>
         <div class="agent-health-pills" id="agentHealthPills"></div>
@@ -210,10 +210,10 @@
         <div style="display:flex;align-items:center;gap:8px">
           <span class="small" id="taskOverviewCount" style="color:var(--muted)">-</span>
           <button id="taskOverviewReflow" onclick="event.stopPropagation();reflowTaskOverview()" style="font-size:11px;padding:2px 8px;display:none" title="Re-render dependency graph">⟳ reflow</button>
-          <span id="taskOverviewArrow" style="color:var(--muted);font-size:11px">▸</span>
+          <span id="taskOverviewArrow" style="color:var(--muted);font-size:11px">▾</span>
         </div>
       </div>
-      <div id="taskOverviewBody" style="display:none">
+      <div id="taskOverviewBody">
         <div id="depGraphRender" style="overflow-x:auto;min-height:60px;"></div>
       </div>
     </div>
@@ -543,69 +543,75 @@ async function loadInboxDetail(status) {
     const container = document.getElementById('inboxRows');
     container.innerHTML = '';
 
-    // Inject active discussion rounds at the top
     const discussions = (status === 'active' || status === 'all') ? ((latestStatus && latestStatus.active_discussions) || []) : [];
-    for (const disc of discussions) {
-      const participants = (disc.participants || []).join(', ');
-      const topic = disc.topic || disc.id || '';
-      const discBadge = `<span style="background:#f59e0b;color:#000;font-size:10px;padding:2px 6px;border-radius:3px;font-weight:700">discussion</span>`;
-      const roundBadge = `<span class="pill status-pill" style="border-color:var(--ok);color:var(--ok)">● in progress — round ${disc.current_round||'?'}/${disc.max_rounds||'?'}</span>`;
-      const cancelBtn = `<button onclick="act('cancel_discussion:${disc.id}')" class="bad">Cancel</button>`;
-      const row = document.createElement('div');
-      row.className = 'task-row';
-      row.style.borderLeft = '3px solid #f59e0b';
-      row.innerHTML = `
-        <div class="task-actions">${roundBadge}${cancelBtn}</div>
-        <div class="task-meta">
-          <div class="task-desc-line">${discBadge} <span class="task-id">${disc.id||''}</span> ${topic}</div>
-          <div class="task-meta-line"><span>participants: ${participants}</span>${disc.created_at ? `<span>started: ${disc.created_at}</span>` : ''}</div>
-        </div>`;
-      container.appendChild(row);
-    }
+    const now = new Date(d.now_utc);
 
     if (!d.items.length && !discussions.length) {
-      const empty = document.createElement('div');
-      empty.style.cssText = 'color:var(--muted);padding:12px 0;font-size:12px';
-      empty.textContent = 'no items';
-      container.appendChild(empty);
+      container.innerHTML = '<div style="color:var(--muted);padding:12px 0;font-size:12px">no items</div>';
       document.getElementById('inboxDetail').style.display = 'block';
       return;
     }
 
-    if (!d.items.length) { document.getElementById('inboxDetail').style.display = 'block'; return; }
-
-    // Table layout
+    // Single unified table for both discussions and inbox items
     const table = document.createElement('table');
     table.style.cssText = 'width:100%;border-collapse:collapse;font-size:12px;margin-top:8px';
     table.innerHTML = `<thead><tr style="color:var(--muted);text-align:left;border-bottom:1px solid var(--line)">
       <th style="padding:4px 8px;font-weight:500">status</th>
       <th style="padding:4px 8px;font-weight:500">id</th>
-      <th style="padding:4px 8px;font-weight:500">task</th>
-      <th style="padding:4px 8px;font-weight:500">to</th>
-      <th style="padding:4px 8px;font-weight:500;text-align:right">priority</th>
-      <th style="padding:4px 8px;font-weight:500">launched_at</th>
+      <th style="padding:4px 8px;font-weight:500">topic / task</th>
+      <th style="padding:4px 8px;font-weight:500">to / participants</th>
+      <th style="padding:4px 8px;font-weight:500;text-align:right">round / priority</th>
+      <th style="padding:4px 8px;font-weight:500">started / launched</th>
       <th style="padding:4px 8px;font-weight:500">timer</th>
       <th style="padding:4px 8px;font-weight:500">reason</th>
       <th style="padding:4px 8px"></th>
     </tr></thead>`;
     const tableBody = document.createElement('tbody');
-    const now = new Date(d.now_utc);
 
+    // Discussion rows
+    for (const disc of discussions) {
+      const participants = (disc.participants || []).join(', ');
+      const topic        = disc.topic || disc.id || '';
+      const started      = (disc.created_at || '').replace('T',' ').slice(0,16);
+      const roundLabel   = `${disc.current_round||'?'}/${disc.max_rounds||'?'}`;
+      let timerText = '';
+      if (disc.created_at) {
+        const diff = Math.max(0, Math.floor((now - new Date(disc.created_at)) / 1000));
+        const h = Math.floor(diff/3600), m = Math.floor((diff%3600)/60), s = diff%60;
+        timerText = h > 0 ? `${h}h${m}m` : m > 0 ? `${m}m${s}s` : `${s}s`;
+      }
+      const discBadge  = `<span style="background:#f59e0b;color:#000;font-size:10px;padding:1px 5px;border-radius:3px;font-weight:700">discussion</span>`;
+      const cancelBtn  = `<button onclick="act('cancel_discussion:${disc.id}')" class="bad">Cancel</button>`;
+      const tr = document.createElement('tr');
+      tr.style.cssText = 'border-bottom:1px solid var(--line);border-left:3px solid #f59e0b';
+      tr.innerHTML = `
+        <td style="padding:6px 8px;white-space:nowrap">${discBadge} <span style="color:var(--ok);font-size:11px">● round ${roundLabel}</span></td>
+        <td style="padding:6px 8px;font-family:monospace;font-size:11px;color:var(--muted)">${disc.id||''}</td>
+        <td style="padding:6px 8px;font-size:11px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${topic}">${topic}</td>
+        <td style="padding:6px 8px;font-size:11px;color:var(--muted)">${participants}</td>
+        <td style="padding:6px 8px;text-align:right;color:var(--muted)">${roundLabel}</td>
+        <td style="padding:6px 8px;font-size:11px;color:var(--muted);white-space:nowrap">${started}</td>
+        <td style="padding:6px 8px;font-size:11px;color:var(--ok);white-space:nowrap;font-weight:bold">${timerText}</td>
+        <td></td>
+        <td style="padding:6px 8px;white-space:nowrap">${cancelBtn}</td>`;
+      tableBody.appendChild(tr);
+    }
+
+    // Inbox item rows
     for (const item of d.items) {
-      // Field compat: SQLite uses task_id/target_agent; YAML used task/to
-      const taskId = item.task_id || item.task || '';
-      const agent  = item.target_agent || item.to || '';
-      const st     = item.status || '';
-      const eid    = (item.id || '').replace(/'/g, "\\\\'");
-      const taskEsc = taskId.replace(/'/g, "\\\\'");
+      const taskId   = item.task_id || item.task || '';
+      const agent    = item.target_agent || item.to || '';
+      const st       = item.status || '';
+      const eid      = (item.id || '').replace(/'/g, "\\\\'");
+      const taskEsc  = taskId.replace(/'/g, "\\\\'");
       const agentEsc = agent.replace(/'/g, "\\\\'");
-      const reason = item.pause_reason || item.failed_reason || item.stale_reason || item.stopped_reason || '';
+      const reason   = item.pause_reason || item.failed_reason || item.stale_reason || item.stopped_reason || '';
 
       let timerText = '';
       const la = (item.launched_at || '').replace(/^'|'$/g, '');
       if (la) {
         const diff = Math.max(0, Math.floor((now - new Date(la)) / 1000));
-        const h = Math.floor(diff / 3600), m = Math.floor((diff % 3600) / 60), s = diff % 60;
+        const h = Math.floor(diff/3600), m = Math.floor((diff%3600)/60), s = diff%60;
         timerText = h > 0 ? `${h}h${m}m` : m > 0 ? `${m}m${s}s` : `${s}s`;
       }
 
@@ -616,15 +622,16 @@ async function loadInboxDetail(status) {
       const viewBtn   = `<button onclick="viewTaskReport('${taskEsc}','${agentEsc}')">View</button>`;
       const removeBtn = `<button onclick="removeItem('${eid}')" class="bad">✕</button>`;
       let actionBtn   = '';
-      if (st === 'pending')                            actionBtn = `<button onclick="act('pause_item:${eid}')">Pause</button>`;
-      else if (st === 'paused')                        actionBtn = `<button onclick="act('resume_item:${eid}')">Resume</button>`;
-      else if (st === 'launched' || st === 'running')  actionBtn = `<button onclick="act('stop_item:${eid}')" class="bad">Stop</button>`;
+      if (st === 'pending')                               actionBtn = `<button onclick="act('pause_item:${eid}')">Pause</button>`;
+      else if (st === 'paused')                           actionBtn = `<button onclick="act('resume_item:${eid}')">Resume</button>`;
+      else if (st === 'launched' || st === 'running')     actionBtn = `<button onclick="act('stop_item:${eid}')" class="bad">Stop</button>`;
       else if (['stale','failed','stopped'].includes(st)) actionBtn = `<button onclick="act('retry_item:${eid}')" class="warn">Retry</button>`;
-      const reasonBtn = reason ? `<button onclick="showInboxReason(${JSON.stringify(JSON.stringify(item))})" class="warn" title="${reason.replace(/"/g,'&quot;')}">Reason</button>` : '';
 
-      const laDisplay = la ? la.replace('T',' ').slice(0,16) : '';
       const tr = document.createElement('tr');
       tr.style.cssText = 'border-bottom:1px solid var(--line)';
+      tr.dataset.item = JSON.stringify(item);
+      const reasonBtn = reason ? `<button onclick="showInboxReason(this.closest('tr').dataset.item)" class="warn" title="${reason.replace(/"/g,'&quot;')}">Reason</button>` : '';
+      const laDisplay = la ? la.replace('T',' ').slice(0,16) : '';
       tr.innerHTML = `
         <td style="padding:6px 8px;white-space:nowrap"><span style="color:${stColor}">${stIcon} ${st}</span></td>
         <td style="padding:6px 8px;font-family:monospace;font-size:11px;color:var(--muted)">${item.id||''}</td>
@@ -639,6 +646,7 @@ async function loadInboxDetail(status) {
         </td>`;
       tableBody.appendChild(tr);
     }
+
     table.appendChild(tableBody);
     container.appendChild(table);
     document.getElementById('inboxDetail').style.display = 'block';

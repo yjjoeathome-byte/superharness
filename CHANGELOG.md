@@ -121,3 +121,5 @@
 - 2026-04-27: fix(dashboard): report_ready status added to review group in STATUS_GROUPS — fixes list view showing 8 todos (was counting report_ready as todo) and review count mismatch with board view
 - 2026-04-27: chore(soak): update sqlite soak log — 121 samples, 89.3% pass rate
 - 2026-04-27: fix(dashboard): active work queue restored table layout with columns id, task, to, priority, launched_at, timer, reason + action buttons; fixed field mapping task_id/target_agent
+- 2026-04-27: fix(dashboard): discussion entries now render in the same table as inbox items with columns topic/task, participants, round, started, timer, Cancel button
+- 2026-04-27: fix(dashboard): watcher control and task overview panels now open by default
