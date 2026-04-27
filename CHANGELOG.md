@@ -112,3 +112,4 @@
 - 2026-04-27: fix(dashboard): move tasks panel collapse arrow to right side, matching all other panels
 - 2026-04-27: fix(dashboard): uniform button height across all panels — global button padding matches pill height
 - 2026-04-27: fix(dashboard): tasks panel collapse arrow moved to far right (after view-toggle)
+- 2026-04-27: fix(dashboard): board view and list view now show same tasks — board_columns uses consistent status→column mapping (active/plan/review/done/stopped), JS BOARD_COL_LABELS key in_progress→active

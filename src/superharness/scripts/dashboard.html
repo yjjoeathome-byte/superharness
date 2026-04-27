@@ -1391,11 +1391,12 @@ function setView(v) {
 }
 
 const BOARD_COL_LABELS = {
-  todo: {label:'⬜ todo', color:'var(--muted)'},
-  plan: {label:'📋 plan', color:'#a78bfa'},
-  in_progress: {label:'🔄 in progress', color:'#4a9eff'},
-  review: {label:'🔍 review', color:'var(--warn)'},
-  done: {label:'✅ done', color:'var(--ok)'},
+  todo:    {label:'⬜ todo',        color:'var(--muted)'},
+  plan:    {label:'📋 plan',        color:'#a78bfa'},
+  active:  {label:'🔄 in progress', color:'#4a9eff'},
+  review:  {label:'🔍 review',      color:'var(--warn)'},
+  done:    {label:'✅ done',         color:'var(--ok)'},
+  stopped: {label:'■ stopped',       color:'var(--muted)'},
 };
 
 async function loadBoardView() {
