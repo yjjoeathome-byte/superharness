@@ -1292,7 +1292,16 @@ def _run_scripts(
     except Exception as e:
         print(f"Warning: paused dead-pid reconciliation failed: {e}", file=sys.stderr)
 
-    # Unified lifecycle reconciler (paused timeout, review timeout, in_progress timeout)
+    # iter 7: review escalation — runs before lifecycle reconciler so chain
+    # advancement takes priority over the simple revert behavior.
+    try:
+        from superharness.engine.review_escalation import escalate_stale_reviews
+        escalate_stale_reviews(project_dir)
+    except Exception as e:
+        print(f"Warning: review escalation failed: {e}", file=sys.stderr)
+
+    # Unified lifecycle reconciler (paused timeout, in_progress timeout, and
+    # any review_requested without a review_chain that the escalation pass left)
     try:
         from superharness.engine.lifecycle_rules import reconcile_lifecycle
         reconcile_lifecycle(project_dir)

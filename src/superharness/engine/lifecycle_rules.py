@@ -54,6 +54,7 @@ LIFECYCLE_RULES: list[LifecycleRule] = [
         revert_to="report_ready",
         source="contract",
         timestamp_field="review_requested_at",
+        skip_if_field="escalated_to",  # iter 7: leave escalated reviews alone
         profile_key="review_timeout_minutes",
     ),
     LifecycleRule(
