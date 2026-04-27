@@ -880,6 +880,29 @@ def _auto_close_report_ready(project_dir: str) -> None:
         if not handoff.get("tests_passed") and not auto_close_explicit:
             continue
 
+        # iter 6: report verification gate. Stamps verification_failures on
+        # the task and routes per suggested_action.
+        try:
+            from superharness.engine.report_verifier import verify_report as _verify_report
+            verification = _verify_report(handoff, task, project_dir)
+            if not verification.passed:
+                # Stamp verification_failures so dashboard surfaces them
+                task["verification_failures"] = verification.failures
+                # Persist
+                try:
+                    with open(contract_file, "w", encoding="utf-8") as _f:
+                        _yaml.dump(doc, _f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+                except Exception:
+                    pass
+                if verification.suggested_action == "fail":
+                    print(f"auto-close: task '{task_id}' failed verification: " + "; ".join(verification.failures))
+                    # Leave for operator (do not auto-fail to avoid surprise)
+                else:
+                    print(f"auto-close: task '{task_id}' needs operator review: " + "; ".join(verification.failures))
+                continue
+        except Exception as e:
+            print(f"Warning: report verification skipped: {e}", file=sys.stderr)
+
         # NEW: Auto-review logic (Human-in-the-loop bypass)
         budget_cfg = profile.get("budget", {})
         auto_review_all = bool(budget_cfg.get("auto_review_all", False))
