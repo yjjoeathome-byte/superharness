@@ -289,7 +289,7 @@ def _reconcile_paused_dead_pids(inbox: list) -> bool:
     Returns True if any item was changed.
     Called on every watcher tick so dead-pid lanes are unblocked within one interval.
     Only acts on items with status=paused AND a recorded pid.
-    Items without a pid are left alone (ambiguous — may be paused by operator, not by crash).
+    Items without a pid are left alone — handled by _reconcile_paused_timeout instead.
     """
     changed = False
     for item in inbox:
@@ -305,6 +305,40 @@ def _reconcile_paused_dead_pids(inbox: list) -> bool:
         if not _pid_is_running(pid):
             item["status"] = "failed"
             item["failed_reason"] = f"launcher pid {pid} disappeared"
+            item["failed_at"] = _now_utc()
+            changed = True
+    return changed
+
+
+def _reconcile_paused_timeout(inbox: list, timeout_minutes: int) -> bool:
+    """Transition paused items that have exceeded the timeout to failed.
+
+    Covers operator-paused items (no pid) and pid-less stalls.
+    Returns True if any item was changed.
+    """
+    if timeout_minutes <= 0:
+        return False
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    changed = False
+    for item in inbox:
+        if item.get("status") != "paused":
+            continue
+        # Skip items with an explicit manual pause reason — those are intentional
+        # and should only be resumed or removed by the operator, not auto-timed out.
+        if item.get("reason"):
+            continue
+        paused_at_str = item.get("paused_at") or item.get("launched_at") or ""
+        if not paused_at_str:
+            continue
+        try:
+            paused_at = datetime.fromisoformat(paused_at_str.replace("Z", "+00:00"))
+            age_minutes = (now - paused_at).total_seconds() / 60
+        except (ValueError, TypeError):
+            continue
+        if age_minutes >= timeout_minutes:
+            item["status"] = "failed"
+            item["failed_reason"] = f"paused timeout ({int(age_minutes)}m >= {timeout_minutes}m limit)"
             item["failed_at"] = _now_utc()
             changed = True
     return changed
@@ -944,6 +978,10 @@ def _auto_retry_failed(project_dir: str) -> None:
                     continue
                 if item.get("status") != "failed":
                     continue
+                # Skip items with a manual pause reason — they were intentionally
+                # stopped and should not be auto-retried.
+                if item.get("reason"):
+                    continue
                 retry_count = int(item.get("retry_count", 0) or 0)
                 max_retries = int(item.get("max_retries", 3) or 3)
                 if retry_count >= max_retries:
@@ -1226,7 +1264,7 @@ def _run_scripts(
     except Exception as e:
         print(f"Warning: zombie reconciliation failed: {e}", file=sys.stderr)
 
-    # Reconcile paused items whose launcher pid is dead (Finding #7)
+    # Reconcile paused items: dead pids → failed, and timeout → failed
     try:
         import yaml as _yaml
         from superharness.engine.inbox import _inbox_lock
@@ -1234,12 +1272,23 @@ def _run_scripts(
         if os.path.exists(_inbox_file):
             with open(_inbox_file, encoding="utf-8") as _f:
                 _inbox_items = _yaml.safe_load(_f.read()) or []
-            if _reconcile_paused_dead_pids(_inbox_items):
+            _profile_file = os.path.join(project_dir, ".superharness", "profile.yaml")
+            _profile: dict = {}
+            if os.path.isfile(_profile_file):
+                try:
+                    with open(_profile_file, encoding="utf-8") as _pf:
+                        _profile = _yaml.safe_load(_pf.read()) or {}
+                except Exception:
+                    pass
+            _paused_timeout = int(_profile.get("paused_timeout_minutes", 30))
+            _changed = _reconcile_paused_dead_pids(_inbox_items)
+            _changed |= _reconcile_paused_timeout(_inbox_items, _paused_timeout)
+            if _changed:
                 with _inbox_lock(_inbox_file):
                     with open(_inbox_file, "w", encoding="utf-8") as _f:
                         _yaml.dump(_inbox_items, _f)
     except Exception as e:
-        print(f"Warning: paused-pid reconciliation failed: {e}", file=sys.stderr)
+        print(f"Warning: paused reconciliation failed: {e}", file=sys.stderr)
 
     # Inbox GC: reconcile stale items against contract
     try:

@@ -2090,6 +2090,20 @@ class Handler(BaseHTTPRequestHandler):
                 200,
             )
 
+        if action.startswith("cancel_discussion:"):
+            disc_id = action.split(":", 1)[1]
+            if not disc_id:
+                return ({"error": "missing discussion id"}, 400)
+            disc_dir = self.project_dir / ".superharness" / "discussions" / disc_id
+            if not disc_dir.exists():
+                return ({"error": f"discussion {disc_id} not found"}, 404)
+            result, _status = self._run_cmd([
+                sys.executable, "-m", "superharness.engine.discussion", "close",
+                "--discussion-dir", str(disc_dir),
+                "--outcome", "cancelled",
+            ])
+            return (result, 200 if result.get("ok") or result.get("exit_code") == 0 else 500)
+
         if action.startswith("cancel_review:"):
             task_id = action.split(":", 1)[1]
             if not task_id:
@@ -2532,6 +2546,46 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(task_report(self.project_dir, task_id, agent))
             except Exception as exc:
                 self._json({"error": f"task_report failed: {exc}", "task": task_id, "agent": agent}, 500)
+            return
+
+        if p == "/api/discussion":
+            qs = parse_qs(parsed.query)
+            disc_id = qs.get("id", [""])[0]
+            if not disc_id:
+                self._json({"error": "id parameter required"}, 400)
+                return
+            disc_dir = self.project_dir / ".superharness" / "discussions" / disc_id
+            if not disc_dir.exists():
+                self._json({"error": f"discussion {disc_id} not found"}, 404)
+                return
+            try:
+                result: dict = {"id": disc_id, "rounds": []}
+                state_file = disc_dir / "state.yaml"
+                if state_file.exists():
+                    import yaml as _yaml
+                    st = _yaml.safe_load(state_file.read_text()) or {}
+                    result["topic"] = st.get("topic", "")
+                    result["status"] = st.get("status", "")
+                    result["current_round"] = st.get("current_round", "")
+                    result["max_rounds"] = st.get("max_rounds", "")
+                    result["participants"] = st.get("participants", [])
+                    result["created_at"] = st.get("created_at", "")
+                for sub_file in sorted(disc_dir.glob("round-*.yaml")):
+                    try:
+                        sub = _yaml.safe_load(sub_file.read_text()) or {}
+                        result["rounds"].append({
+                            "round": sub.get("round", ""),
+                            "agent": sub.get("agent", ""),
+                            "verdict": sub.get("verdict", ""),
+                            "position": sub.get("position", ""),
+                            "submitted_at": sub.get("submitted_at", ""),
+                            "points": sub.get("points", []),
+                        })
+                    except Exception:
+                        pass
+                self._json(result)
+            except Exception as exc:
+                self._json({"error": f"discussion fetch failed: {exc}"}, 500)
             return
 
         if p == "/api/board":

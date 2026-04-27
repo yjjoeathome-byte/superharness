@@ -150,7 +150,7 @@
       <div class="plan-list" id="planList">-</div>
     </div>
     <div class="card report-scroll" style="margin-top:10px; display:none;" id="planReportCard">
-      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">plan preview <button onclick="document.getElementById('planReportCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button></h2>
+      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">plan preview <button onclick="document.getElementById('planReportCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button><button onclick="copyPanel('planReportBody',this)" style="font-size:11px;padding:2px 8px;float:right;margin-right:4px">Copy</button></h2>
       <div class="small" id="planReportMeta" style="position:sticky;top:28px;background:var(--panel);padding-bottom:4px;z-index:1;">-</div>
       <pre id="planReportBody">-</pre>
     </div>
@@ -161,19 +161,25 @@
       <div class="approval-list" id="approvalList">-</div>
     </div>
     <div class="card report-scroll" style="margin-top:10px; display:none;" id="approvalReportCard">
-      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">approval report preview <button onclick="document.getElementById('approvalReportCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button></h2>
+      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">approval report preview <button onclick="document.getElementById('approvalReportCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button><button onclick="copyPanel('approvalReportBody',this)" style="font-size:11px;padding:2px 8px;float:right;margin-right:4px">Copy</button></h2>
       <div class="small" id="approvalReportMeta" style="position:sticky;top:28px;background:var(--panel);padding-bottom:4px;z-index:1;">-</div>
       <pre id="approvalReportBody">-</pre>
     </div>
 
     <div class="card report-scroll" style="margin-top:10px; display:none;" id="taskReportCard">
-      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">task report <button onclick="document.getElementById('taskReportCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button></h2>
+      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">task report <button onclick="document.getElementById('taskReportCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button><button onclick="copyPanel('taskReportBody',this)" style="font-size:11px;padding:2px 8px;float:right;margin-right:4px">Copy</button></h2>
       <div class="small" id="taskReportMeta" style="position:sticky;top:28px;background:var(--panel);padding-bottom:4px;z-index:1;">-</div>
       <pre id="taskReportBody">-</pre>
     </div>
 
+    <div class="card report-scroll" style="margin-top:10px; display:none;" id="discussionCard">
+      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">discussion <button onclick="document.getElementById('discussionCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button><button onclick="copyPanel('discussionBody',this)" style="font-size:11px;padding:2px 8px;float:right;margin-right:4px">Copy</button></h2>
+      <div class="small" id="discussionMeta" style="position:sticky;top:28px;background:var(--panel);padding-bottom:4px;z-index:1;">-</div>
+      <pre id="discussionBody" style="white-space:pre-wrap;word-break:break-word;">-</pre>
+    </div>
+
     <div class="card report-scroll" style="margin-top:10px; display:none;" id="inboxReasonCard">
-      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">inbox item details <button onclick="document.getElementById('inboxReasonCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button></h2>
+      <h2 style="position:sticky;top:0;background:var(--panel);padding-bottom:6px;z-index:1;">inbox item details <button onclick="document.getElementById('inboxReasonCard').style.display='none'" style="font-size:11px;padding:2px 8px;float:right">close</button><button onclick="copyPanel('inboxReasonBody',this)" style="font-size:11px;padding:2px 8px;float:right;margin-right:4px">Copy</button></h2>
       <div class="small" id="inboxReasonMeta" style="position:sticky;top:28px;background:var(--panel);padding-bottom:4px;z-index:1;">-</div>
       <pre id="inboxReasonBody" style="white-space:pre-wrap;word-break:break-word;">-</pre>
     </div>
@@ -456,7 +462,13 @@ async function refresh() {
     const activeInboxCount = (filteredCounts['pending'] || 0) + (filteredCounts['launched'] || 0) + (filteredCounts['running'] || 0);
     const discEl = document.createElement('span');
     discEl.className = 'pill' + (selectedStatus === 'active' || !selectedStatus ? ' sel' : '');
-    discEl.textContent = activeInboxCount > 0 ? `discussion: ${discCount} + ${activeInboxCount}` : `discussion: ${discCount}`;
+    if (discCount > 0 && activeInboxCount > 0) {
+      discEl.textContent = `discussion: ${discCount}  queue: ${activeInboxCount}`;
+    } else if (discCount > 0) {
+      discEl.textContent = `discussion: ${discCount}`;
+    } else {
+      discEl.textContent = `queue: ${activeInboxCount}`;
+    }
     discEl.onclick = () => selectStatus('active');
     counts.appendChild(discEl);
 
@@ -582,6 +594,7 @@ async function loadInboxDetail(status) {
       }
       const discBadge  = `<span style="background:#f59e0b;color:#000;font-size:10px;padding:1px 5px;border-radius:3px;font-weight:700">discussion</span>`;
       const cancelBtn  = `<button onclick="act('cancel_discussion:${disc.id}')" class="bad">Cancel</button>`;
+      const viewDiscBtn = `<button onclick="viewDiscussion('${disc.id}')">View</button>`;
       const tr = document.createElement('tr');
       tr.style.cssText = 'border-bottom:1px solid var(--line);border-left:3px solid #f59e0b';
       tr.innerHTML = `
@@ -593,7 +606,7 @@ async function loadInboxDetail(status) {
         <td style="padding:6px 8px;font-size:11px;color:var(--muted);white-space:nowrap">${started}</td>
         <td style="padding:6px 8px;font-size:11px;color:var(--ok);white-space:nowrap;font-weight:bold">${timerText}</td>
         <td></td>
-        <td style="padding:6px 8px;white-space:nowrap">${cancelBtn}</td>`;
+        <td style="padding:6px 8px;white-space:nowrap;display:flex;gap:4px">${viewDiscBtn}${cancelBtn}</td>`;
       tableBody.appendChild(tr);
     }
 
@@ -620,7 +633,7 @@ async function loadInboxDetail(status) {
       const stColor  = stColors[st] || 'var(--muted)';
 
       const viewBtn   = `<button onclick="viewTaskReport('${taskEsc}','${agentEsc}')">View</button>`;
-      const removeBtn = `<button onclick="removeItem('${eid}')" class="bad">✕</button>`;
+      const removeBtn = `<button onclick="removeItem('${eid}')" class="bad">Remove</button>`;
       let actionBtn   = '';
       if (st === 'pending')                               actionBtn = `<button onclick="act('pause_item:${eid}')">Pause</button>`;
       else if (st === 'paused')                           actionBtn = `<button onclick="act('resume_item:${eid}')">Resume</button>`;
@@ -788,6 +801,68 @@ async function viewTaskReport(taskId, agent) {
 
     if (!report) report = '(no report data found for this task)';
     body.textContent = report;
+  } catch (e) {
+    body.textContent = 'Error: ' + e;
+  }
+}
+
+function copyPanel(bodyId, btn) {
+  const el = document.getElementById(bodyId);
+  if (!el) return;
+  const text = el.textContent || '';
+  navigator.clipboard.writeText(text).then(() => {
+    const orig = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  }).catch(() => {
+    btn.textContent = 'Error';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+  });
+}
+
+async function viewDiscussion(discId) {
+  const card = document.getElementById('discussionCard');
+  const meta = document.getElementById('discussionMeta');
+  const body = document.getElementById('discussionBody');
+  card.style.display = 'block';
+  card.scrollIntoView({behavior:'smooth', block:'start'});
+  meta.textContent = discId;
+  body.textContent = 'loading…';
+  try {
+    const r = await fetch(`/api/discussion?id=${encodeURIComponent(discId)}&_auth=${AUTH_TOKEN}`);
+    const d = await r.json();
+    if (d.error) { body.textContent = 'Error: ' + d.error; return; }
+
+    let out = '';
+    out += `Topic:       ${d.topic||'-'}\n`;
+    out += `Status:      ${d.status||'-'}\n`;
+    out += `Round:       ${d.current_round||'?'} / ${d.max_rounds||'?'}\n`;
+    out += `Participants: ${(d.participants||[]).join(', ')}\n`;
+    out += `Created:     ${(d.created_at||'').replace('T',' ').slice(0,16)}\n`;
+
+    const submitted = (d.rounds||[]).map(r => r.agent);
+    const pending = (d.participants||[]).filter(p => !submitted.includes(p));
+    out += `\nSubmitted:   ${submitted.length ? submitted.join(', ') : '(none)'}\n`;
+    out += `Pending:     ${pending.length ? pending.join(', ') : '(none — all responded)'}\n`;
+
+    for (const round of (d.rounds||[])) {
+      out += `\n${'═'.repeat(60)}\n`;
+      out += `Agent:       ${round.agent}   (round ${round.round})   verdict: ${round.verdict||'-'}\n`;
+      out += `Submitted:   ${(round.submitted_at||'').replace('T',' ').slice(0,16)}\n`;
+      if (round.position) {
+        out += `\nPosition:\n${round.position}\n`;
+      }
+      if (round.points && round.points.length) {
+        out += `\nPoint-by-point:\n`;
+        for (const pt of round.points) {
+          out += `  [${pt.verdict||'?'}] ${pt.id||''}\n`;
+          if (pt.rationale) out += `         ${pt.rationale}\n`;
+        }
+      }
+    }
+
+    if (!d.rounds || !d.rounds.length) out += '\n(no submissions yet)\n';
+    body.textContent = out;
   } catch (e) {
     body.textContent = 'Error: ' + e;
   }
