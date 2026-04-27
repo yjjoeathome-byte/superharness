@@ -2644,6 +2644,56 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
 
+        if p == "/api/recent-failures":
+            # iter 8: dashboard error surface. Returns latest failed inbox items
+            # with structured failure_class, failure_explain, and last 20 lines
+            # of launcher log inline so operators don't need to tail logs.
+            from urllib.parse import parse_qs as _pq
+            qs = _pq(parsed.query)
+            limit = int((qs.get("limit", ["10"])[0] or "10"))
+            harness = self.project_dir / ".superharness"
+            inbox_file = harness / "inbox.yaml"
+            launcher_logs = harness / "launcher-logs"
+            failures = []
+            try:
+                import yaml as _yaml
+                items = _yaml.safe_load(inbox_file.read_text()) or [] if inbox_file.exists() else []
+                failed = [i for i in items if isinstance(i, dict) and i.get("status") == "failed"]
+                failed.sort(key=lambda i: str(i.get("failed_at") or ""), reverse=True)
+                for item in failed[:limit]:
+                    log_tail = ""
+                    task_id = str(item.get("task") or item.get("task_id") or "")
+                    target = str(item.get("to") or item.get("target_agent") or "")
+                    if task_id and launcher_logs.is_dir():
+                        # Find the most recent log for this task+target
+                        safe_task = task_id.replace("/", "-")
+                        candidates = sorted(
+                            launcher_logs.glob(f"{safe_task}-{target}-*.log"),
+                            key=lambda p: p.stat().st_mtime, reverse=True,
+                        )
+                        if candidates:
+                            try:
+                                lines = candidates[0].read_text(encoding="utf-8", errors="replace").splitlines()
+                                log_tail = "\n".join(lines[-20:])
+                            except Exception:
+                                pass
+                    failures.append({
+                        "id": str(item.get("id", "")),
+                        "task": task_id,
+                        "to": target,
+                        "failed_at": str(item.get("failed_at") or ""),
+                        "failure_class": str(item.get("failure_class") or "unknown"),
+                        "failure_explain": str(item.get("failure_explain") or item.get("failed_reason") or ""),
+                        "retry_count": int(item.get("retry_count", 0) or 0),
+                        "max_retries": int(item.get("max_retries", 3) or 3),
+                        "log_tail": log_tail,
+                    })
+            except Exception as e:
+                self._json({"error": str(e), "failures": []}, 500)
+                return
+            self._json({"failures": failures, "now_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+            return
+
         if p == "/api/costs":
             try:
                 from superharness.engine.benchmark import load_records, aggregate

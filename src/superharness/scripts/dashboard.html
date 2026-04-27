@@ -184,6 +184,19 @@
       <pre id="inboxReasonBody" style="white-space:pre-wrap;word-break:break-word;">-</pre>
     </div>
 
+    <div class="card" style="margin-top:10px;" id="recentFailuresCard">
+      <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none;margin-bottom:6px" onclick="togglePanel('recentFailuresBody',this)">
+        <h2 style="margin:0">recent failures</h2>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="small" id="recentFailuresCount" style="color:var(--muted);font-size:11px;">-</span>
+          <span style="color:var(--muted);font-size:11px">▸</span>
+        </div>
+      </div>
+      <div id="recentFailuresBody" style="display:none">
+        <div id="recentFailuresList" style="font-size:12px"></div>
+      </div>
+    </div>
+
     <div class="card" style="margin-top:10px;">
       <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none;margin-bottom:6px" onclick="togglePanel('workQueueBody',this)">
         <h2 style="margin:0">active work queue</h2>
@@ -216,10 +229,10 @@
         <div style="display:flex;align-items:center;gap:8px">
           <span class="small" id="taskOverviewCount" style="color:var(--muted)">-</span>
           <button id="taskOverviewReflow" onclick="event.stopPropagation();reflowTaskOverview()" style="font-size:11px;padding:2px 8px;display:none" title="Re-render dependency graph">⟳ reflow</button>
-          <span id="taskOverviewArrow" style="color:var(--muted);font-size:11px">▾</span>
+          <span id="taskOverviewArrow" style="color:var(--muted);font-size:11px">▸</span>
         </div>
       </div>
-      <div id="taskOverviewBody">
+      <div id="taskOverviewBody" style="display:none">
         <div id="depGraphRender" style="overflow-x:auto;min-height:60px;"></div>
       </div>
     </div>
@@ -622,8 +635,11 @@ async function loadInboxDetail(status) {
 
       let timerText = '';
       const la = (item.launched_at || '').replace(/^'|'$/g, '');
-      if (la) {
-        const diff = Math.max(0, Math.floor((now - new Date(la)) / 1000));
+      const ca = (item.created_at || '').replace(/^'|'$/g, '');
+      // Use launched_at when available; fall back to created_at for pending/paused items
+      const timerBase = la || ca;
+      if (timerBase) {
+        const diff = Math.max(0, Math.floor((now - new Date(timerBase)) / 1000));
         const h = Math.floor(diff/3600), m = Math.floor((diff%3600)/60), s = diff%60;
         timerText = h > 0 ? `${h}h${m}m` : m > 0 ? `${m}m${s}s` : `${s}s`;
       }
@@ -803,6 +819,50 @@ async function viewTaskReport(taskId, agent) {
     body.textContent = report;
   } catch (e) {
     body.textContent = 'Error: ' + e;
+  }
+}
+
+async function refreshRecentFailures() {
+  try {
+    const d = await api('/api/recent-failures?limit=10');
+    const list = document.getElementById('recentFailuresList');
+    const count = document.getElementById('recentFailuresCount');
+    const failures = d.failures || [];
+    if (count) count.textContent = failures.length ? `${failures.length} failure${failures.length === 1 ? '' : 's'}` : 'none';
+    if (!failures.length) {
+      list.innerHTML = '<div style="color:var(--muted);padding:8px 0">No recent failures.</div>';
+      return;
+    }
+    const classColors = {
+      permanent_block: 'var(--bad)',
+      transient: 'var(--warn)',
+      quota: '#a78bfa',
+      agent_crash: 'var(--warn)',
+      no_op: 'var(--muted)',
+      unknown: 'var(--muted)',
+    };
+    list.innerHTML = failures.map(f => {
+      const c = classColors[f.failure_class] || 'var(--muted)';
+      const tail = (f.log_tail || '').slice(-1500);
+      const tailEsc = tail.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      return `<div style="border-bottom:1px solid var(--line);padding:6px 0">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <span class="pill" style="background:var(--btn);border-color:${c};color:${c};font-size:11px">${f.failure_class}</span>
+            <span style="font-family:monospace;font-size:11px;margin-left:6px;color:var(--muted)">${f.id}</span>
+            <span style="font-size:12px;margin-left:6px">${f.task}</span>
+            <span style="font-size:11px;color:var(--muted);margin-left:6px">to ${f.to}</span>
+            <span style="font-size:11px;color:var(--muted);margin-left:6px">retries ${f.retry_count}/${f.max_retries}</span>
+          </div>
+          <span style="font-size:11px;color:var(--muted)">${(f.failed_at || '').replace('T',' ').slice(0,16)}</span>
+        </div>
+        <div style="color:${c};font-size:12px;margin-top:4px">${f.failure_explain}</div>
+        ${tail ? `<pre style="font-size:10px;color:var(--muted);background:var(--btn);padding:6px;margin-top:4px;max-height:200px;overflow:auto;white-space:pre-wrap;border-radius:3px">${tailEsc}</pre>` : ''}
+      </div>`;
+    }).join('');
+  } catch (e) {
+    const list = document.getElementById('recentFailuresList');
+    if (list) list.innerHTML = '<div style="color:var(--bad);padding:8px 0">Error loading failures: ' + e + '</div>';
   }
 }
 
@@ -1662,7 +1722,7 @@ function renderTaskGraph(tasks) {
 
 function renderTaskOverview(tasks) {
   const countEl = document.getElementById('taskOverviewCount');
-  const visible = tasks.filter(t => t.status !== 'archived');
+  const visible = tasks.filter(t => t.status !== 'archived' && t.status !== 'done');
   if (countEl) countEl.textContent = `${visible.length} task${visible.length === 1 ? '' : 's'}`;
   renderTaskGraph(tasks);
 }
@@ -1749,8 +1809,10 @@ async function refreshCosts() {
 
 refresh();
 refreshCosts();
+refreshRecentFailures();
 setInterval(refresh, 3000);
 setInterval(refreshCosts, 30000);
+setInterval(refreshRecentFailures, 10000);
 
 // Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
