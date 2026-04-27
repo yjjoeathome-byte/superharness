@@ -111,3 +111,4 @@
 - 2026-04-27: fix(dashboard): equal-height pill+button, collapsible panels, rename task overview, reorder work queue, fix E2E StopIteration, fix Windows UnicodeDecodeError
 - 2026-04-27: fix(dashboard): move tasks panel collapse arrow to right side, matching all other panels
 - 2026-04-27: fix(dashboard): uniform button height across all panels — global button padding matches pill height
+- 2026-04-27: fix(dashboard): tasks panel collapse arrow moved to far right (after view-toggle)
