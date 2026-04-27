@@ -106,3 +106,4 @@
 - 2026-04-27: test(dashboard): 38 HTTP integration tests covering all GET/POST endpoints, auth, subprocess-delegating and logic-bearing actions, owners endpoint
 - 2026-04-27: fix(operator): fork monitor_and_recover as detached Process so shux operator start returns immediately instead of blocking with exit 144
 - 2026-04-27: fix(dashboard): work queue card-style rows — full-size .task-actions buttons, text color fix, wrap instead of truncate (v1.37.4)
+- 2026-04-27: fix(handoffs): repair 3 invalid YAML handoff files (Markdown bold markers and bare colon-key multiline entries broke yaml.safe_load)
