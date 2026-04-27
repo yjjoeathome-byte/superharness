@@ -583,6 +583,9 @@ def auto_enqueue_todo(project_dir: str) -> int:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     new_item_ids: set[str] = set()
 
+    # Build a set of archived parent task IDs so subtasks can be skipped.
+    archived_ids = {str(t.get("id", "")) for t in tasks if isinstance(t, dict) and t.get("status") == "archived"}
+
     for task in tasks:
         if not isinstance(task, dict):
             continue
@@ -592,6 +595,12 @@ def auto_enqueue_todo(project_dir: str) -> int:
         task_id = str(task.get("id", ""))
         if not task_id:
             continue
+
+        # Skip subtasks whose parent is archived (e.g. verify.foo.1 when verify.foo is archived).
+        parent_id = ".".join(task_id.rsplit(".", 1)[:-1]) if "." in task_id else ""
+        if parent_id and parent_id in archived_ids:
+            continue
+
         if task_id in active_tasks:
             continue
 
@@ -899,7 +908,10 @@ def _auto_close_report_ready(project_dir: str) -> None:
 
         if not handoff:
             continue
-        if not handoff.get("tests_passed"):
+        # Require tests_passed only when auto_close was inferred from autonomy,
+        # not when explicitly set — explicit opt-in trusts the operator.
+        auto_close_explicit = "auto_close" in profile
+        if not handoff.get("tests_passed") and not auto_close_explicit:
             continue
 
         # NEW: Auto-review logic (Human-in-the-loop bypass)
@@ -1240,6 +1252,25 @@ def _run_scripts(
     except Exception as e:
         print(f"Warning: auto_close_report_ready failed: {e}", file=sys.stderr)
 
+    # Sync cancelled/closed discussions back to contract task status
+    try:
+        _reconcile_discussion_contract(project_dir)
+    except Exception as e:
+        print(f"Warning: discussion contract reconciliation failed: {e}", file=sys.stderr)
+
+    # Revert review_requested tasks that have timed out back to report_ready
+    try:
+        import yaml as _yaml
+        _profile_file = os.path.join(project_dir, ".superharness", "profile.yaml")
+        _profile: dict = {}
+        if os.path.isfile(_profile_file):
+            with open(_profile_file, encoding="utf-8") as _pf:
+                _profile = _yaml.safe_load(_pf.read()) or {}
+        _review_timeout = int(_profile.get("review_timeout_minutes", 120))
+        _reconcile_stale_review_requested(project_dir, timeout_minutes=_review_timeout)
+    except Exception as e:
+        print(f"Warning: review_requested reconciliation failed: {e}", file=sys.stderr)
+
     # ship_on_complete guard: mark failed when report_ready has no PR URL
     try:
         _check_ship_on_complete_tasks(project_dir)
@@ -1434,6 +1465,122 @@ def _reconcile_zombies(project_dir: str, max_age_seconds: int = 1200) -> int:
                 _yaml.dump(items, f, default_flow_style=False, sort_keys=True)
 
     return reconciled
+
+
+def _reconcile_discussion_contract(project_dir: str) -> int:
+    """Sync discussion terminal states (cancelled/closed) back to contract tasks.
+
+    When a discussion is cancelled or closed via CLI (not dashboard), the contract
+    task linked to it stays in_progress. This reconciler catches that gap.
+    Returns count of tasks updated.
+    """
+    import yaml as _yaml
+
+    disc_base = os.path.join(project_dir, ".superharness", "discussions")
+    contract_file = os.path.join(project_dir, ".superharness", "contract.yaml")
+    if not os.path.isdir(disc_base) or not os.path.isfile(contract_file):
+        return 0
+
+    terminal = {"cancelled", "closed", "consensus", "deadlock", "failed"}
+
+    # Collect discussion IDs whose state is terminal
+    terminal_disc_ids: set[str] = set()
+    for disc_id in os.listdir(disc_base):
+        state_path = os.path.join(disc_base, disc_id, "state.yaml")
+        if not os.path.isfile(state_path):
+            continue
+        try:
+            state = _yaml.safe_load(open(state_path, encoding="utf-8").read()) or {}
+            if state.get("status") in terminal:
+                terminal_disc_ids.add(disc_id)
+        except Exception:
+            continue
+
+    if not terminal_disc_ids:
+        return 0
+
+    try:
+        doc = _yaml.safe_load(open(contract_file, encoding="utf-8").read()) or {}
+    except Exception:
+        return 0
+
+    updated = 0
+    for task in doc.get("tasks") or []:
+        if not isinstance(task, dict) or task.get("status") != "in_progress":
+            continue
+        tid = str(task.get("id", ""))
+        # Match tasks whose ID starts with a terminal discussion ID (e.g. disc-id/round-1)
+        for disc_id in terminal_disc_ids:
+            if tid.startswith(disc_id + "/") or tid == disc_id:
+                task["status"] = "archived"
+                updated += 1
+                print(f"discussion-reconcile: {tid} → archived (discussion {disc_id} is terminal)")
+                break
+
+    if updated:
+        try:
+            with open(contract_file, "w", encoding="utf-8") as _f:
+                _yaml.dump(doc, _f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        except Exception as e:
+            print(f"Warning: failed to write contract after discussion reconcile: {e}", file=sys.stderr)
+            return 0
+
+    return updated
+
+
+def _reconcile_stale_review_requested(project_dir: str, timeout_minutes: int = 120) -> int:
+    """Revert review_requested tasks back to report_ready after timeout_minutes of no activity.
+
+    A review that never gets submitted should not block the pipeline forever.
+    Default timeout: 120 minutes. Configurable via profile.yaml review_timeout_minutes.
+    Returns count of tasks reverted.
+    """
+    import yaml as _yaml
+
+    if timeout_minutes <= 0:
+        return 0
+
+    contract_file = os.path.join(project_dir, ".superharness", "contract.yaml")
+    if not os.path.isfile(contract_file):
+        return 0
+
+    try:
+        with open(contract_file, encoding="utf-8") as _f:
+            doc = _yaml.safe_load(_f.read()) or {}
+    except Exception:
+        return 0
+
+    now = datetime.now(timezone.utc)
+    reverted = 0
+
+    for task in doc.get("tasks") or []:
+        if not isinstance(task, dict):
+            continue
+        if task.get("status") != "review_requested":
+            continue
+        review_ts = task.get("review_requested_at") or task.get("updated_at") or ""
+        if not review_ts:
+            continue
+        try:
+            ts = datetime.fromisoformat(str(review_ts).replace("Z", "+00:00"))
+            age_minutes = (now - ts).total_seconds() / 60
+        except (ValueError, TypeError):
+            continue
+        if age_minutes >= timeout_minutes:
+            task["status"] = "report_ready"
+            reverted += 1
+            print(f"review-timeout: {task.get('id')} → report_ready "
+                  f"({int(age_minutes)}m >= {timeout_minutes}m limit)")
+
+    if reverted:
+        try:
+            with open(contract_file, "w", encoding="utf-8") as _f:
+                _yaml.dump(doc, _f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        except Exception as e:
+            print(f"Warning: failed to write contract after review timeout revert: {e}", file=sys.stderr)
+            return 0
+
+    return reverted
 
 
 def _find_scripts_dir() -> str:

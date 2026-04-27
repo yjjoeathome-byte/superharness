@@ -2102,6 +2102,35 @@ class Handler(BaseHTTPRequestHandler):
                 "--discussion-dir", str(disc_dir),
                 "--outcome", "cancelled",
             ])
+            # Sync contract task: mark any in_progress task linked to this discussion archived.
+            # The contract task ID is either stored in state.yaml task_id or matches the
+            # discussion ID pattern (<disc_id>/round-N).
+            try:
+                import yaml as _disc_yaml
+                state_file = disc_dir / "state.yaml"
+                if state_file.exists():
+                    _state = _disc_yaml.safe_load(state_file.read_text()) or {}
+                    _task_id = _state.get("task_id") or ""
+                harness_dir = self.project_dir / ".superharness"
+                contract_path = harness_dir / "contract.yaml"
+                if contract_path.exists():
+                    _doc = _disc_yaml.safe_load(contract_path.read_text()) or {}
+                    _changed = False
+                    for _t in _doc.get("tasks") or []:
+                        _tid = str(_t.get("id", ""))
+                        if _t.get("status") == "in_progress" and (
+                            _tid == _task_id
+                            or _tid.startswith(disc_id + "/")
+                            or (_task_id and _tid.startswith(_task_id + "/"))
+                        ):
+                            _t["status"] = "archived"
+                            _changed = True
+                    if _changed:
+                        contract_path.write_text(
+                            _disc_yaml.dump(_doc, default_flow_style=False, sort_keys=False, allow_unicode=True)
+                        )
+            except Exception:
+                pass
             return (result, 200 if result.get("ok") or result.get("exit_code") == 0 else 500)
 
         if action.startswith("cancel_review:"):
@@ -2935,7 +2964,19 @@ def main() -> int:
     Handler.label = project_label(project_dir)
     Handler.refresh_seconds = args.refresh_seconds
     Handler.scripts_dir = scripts_dir
-    Handler.auth_token = secrets.token_urlsafe(24)
+    # Persist the auth token so browser tabs survive daemon restarts.
+    # Token is regenerated only when the file is absent or unreadable.
+    _token_file = project_dir / ".superharness" / ".dashboard_auth_token"
+    try:
+        _stored = _token_file.read_text().strip()
+        Handler.auth_token = _stored if len(_stored) >= 16 else secrets.token_urlsafe(24)
+    except Exception:
+        Handler.auth_token = secrets.token_urlsafe(24)
+    try:
+        _token_file.write_text(Handler.auth_token)
+        _token_file.chmod(0o600)
+    except Exception:
+        pass
 
     port = args.port
     user_specified_port = "--port" in sys.argv
