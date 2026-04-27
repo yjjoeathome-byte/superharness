@@ -1,0 +1,25 @@
+task: sqlite-gate2-soak
+phase: confirmation
+status: gate2_confirmed
+from: claude-code
+to: owner
+date: 2026-04-27T00:00:00Z
+soak_log: sqlite-soak-20260426T063103Z-claude-code.yaml
+pass_rate: "100.0%"
+total_samples: 58
+fail_samples: 0
+verdict: |
+  Gate 2 CONFIRMED. Soak passed >=99% criteria (mismatched=0, lag<10, fk=0).
+  All 58 samples passed (100.0% pass rate). No FAIL entries recorded.
+  Note: soak log status field reads 'in_progress' (finalisation step did not
+  run), but the 24-hour window starting 2026-04-26T06:31:03Z has elapsed and
+  all data confirms criteria met. All static review blockers B1-B5 closed.
+  Iter-8 read cutover may proceed.
+next_steps: |
+  Prerequisites before iter-8 (STATE_BACKEND=sqlite_only cutover):
+  - F8: add UNIQUE partial index on yaml_sync_queue(op_type, json_extract(payload,'$.id'))
+    WHERE status='pending' to fix TOCTOU dedup race before wiring heal into watcher tick
+  - F10: resolve mixed TaskStatus/SubtaskStatus enum in SQLite tasks table — add parent_id
+    column or separate subtasks table before read cutover
+  - Set STATE_BACKEND=sqlite_only in .superharness/profile.yaml and run full test suite
+  - Run shux doctor and verify parity: healthy=True after cutover
