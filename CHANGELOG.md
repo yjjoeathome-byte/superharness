@@ -109,3 +109,4 @@
 - 2026-04-27: fix(handoffs): repair 3 invalid YAML handoff files (Markdown bold markers and bare colon-key multiline entries broke yaml.safe_load)
 - 2026-04-27: chore: bump __init__.py __version__ to 1.37.4
 - 2026-04-27: fix(dashboard): equal-height pill+button, collapsible panels, rename task overview, reorder work queue, fix E2E StopIteration, fix Windows UnicodeDecodeError
+- 2026-04-27: fix(dashboard): move tasks panel collapse arrow to right side, matching all other panels

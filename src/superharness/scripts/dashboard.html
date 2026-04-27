@@ -221,13 +221,13 @@
 
     <div class="card" style="margin-top:10px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;" id="tasksHeader">
-        <div style="display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none" onclick="togglePanel('tasksBody',document.getElementById('tasksHeader'))">
-          <h2 style="margin:0">tasks</h2>
-          <span style="color:var(--muted);font-size:11px">▾</span>
-        </div>
-        <div class="view-toggle">
-          <span class="view-btn active" id="listViewBtn" onclick="setView('list')">☰ list</span>
-          <span class="view-btn" id="boardViewBtn" onclick="setView('board')">▦ board</span>
+        <h2 style="margin:0;cursor:pointer;user-select:none" onclick="togglePanel('tasksBody',document.getElementById('tasksHeader'))">tasks</h2>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span style="color:var(--muted);font-size:11px;cursor:pointer;user-select:none" onclick="togglePanel('tasksBody',document.getElementById('tasksHeader'))">▾</span>
+          <div class="view-toggle">
+            <span class="view-btn active" id="listViewBtn" onclick="setView('list')">☰ list</span>
+            <span class="view-btn" id="boardViewBtn" onclick="setView('board')">▦ board</span>
+          </div>
         </div>
       </div>
       <div id="tasksBody">
