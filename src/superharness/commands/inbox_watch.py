@@ -289,7 +289,7 @@ def _reconcile_paused_dead_pids(inbox: list) -> bool:
     Returns True if any item was changed.
     Called on every watcher tick so dead-pid lanes are unblocked within one interval.
     Only acts on items with status=paused AND a recorded pid.
-    Items without a pid are left alone — handled by _reconcile_paused_timeout instead.
+    Items without a pid are left alone, handled by lifecycle_rules.reconcile_lifecycle instead.
     """
     changed = False
     for item in inbox:
@@ -305,40 +305,6 @@ def _reconcile_paused_dead_pids(inbox: list) -> bool:
         if not _pid_is_running(pid):
             item["status"] = "failed"
             item["failed_reason"] = f"launcher pid {pid} disappeared"
-            item["failed_at"] = _now_utc()
-            changed = True
-    return changed
-
-
-def _reconcile_paused_timeout(inbox: list, timeout_minutes: int) -> bool:
-    """Transition paused items that have exceeded the timeout to failed.
-
-    Covers operator-paused items (no pid) and pid-less stalls.
-    Returns True if any item was changed.
-    """
-    if timeout_minutes <= 0:
-        return False
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc)
-    changed = False
-    for item in inbox:
-        if item.get("status") != "paused":
-            continue
-        # Skip items with an explicit manual pause reason — those are intentional
-        # and should only be resumed or removed by the operator, not auto-timed out.
-        if item.get("reason"):
-            continue
-        paused_at_str = item.get("paused_at") or item.get("launched_at") or ""
-        if not paused_at_str:
-            continue
-        try:
-            paused_at = datetime.fromisoformat(paused_at_str.replace("Z", "+00:00"))
-            age_minutes = (now - paused_at).total_seconds() / 60
-        except (ValueError, TypeError):
-            continue
-        if age_minutes >= timeout_minutes:
-            item["status"] = "failed"
-            item["failed_reason"] = f"paused timeout ({int(age_minutes)}m >= {timeout_minutes}m limit)"
             item["failed_at"] = _now_utc()
             changed = True
     return changed
@@ -1262,18 +1228,7 @@ def _run_scripts(
     except Exception as e:
         print(f"Warning: discussion contract reconciliation failed: {e}", file=sys.stderr)
 
-    # Revert review_requested tasks that have timed out back to report_ready
-    try:
-        import yaml as _yaml
-        _profile_file = os.path.join(project_dir, ".superharness", "profile.yaml")
-        _profile: dict = {}
-        if os.path.isfile(_profile_file):
-            with open(_profile_file, encoding="utf-8") as _pf:
-                _profile = _yaml.safe_load(_pf.read()) or {}
-        _review_timeout = int(_profile.get("review_timeout_minutes", 120))
-        _reconcile_stale_review_requested(project_dir, timeout_minutes=_review_timeout)
-    except Exception as e:
-        print(f"Warning: review_requested reconciliation failed: {e}", file=sys.stderr)
+    # review_requested timeout is handled by reconcile_lifecycle (above, after dispatch reconciliation)
 
     # ship_on_complete guard: mark failed when report_ready has no PR URL
     try:
@@ -1299,7 +1254,7 @@ def _run_scripts(
     except Exception as e:
         print(f"Warning: zombie reconciliation failed: {e}", file=sys.stderr)
 
-    # Reconcile paused items: dead pids → failed, and timeout → failed
+    # Reconcile paused dead-pid items (orthogonal to lifecycle timeouts)
     try:
         import yaml as _yaml
         from superharness.engine.inbox import _inbox_lock
@@ -1307,23 +1262,19 @@ def _run_scripts(
         if os.path.exists(_inbox_file):
             with open(_inbox_file, encoding="utf-8") as _f:
                 _inbox_items = _yaml.safe_load(_f.read()) or []
-            _profile_file = os.path.join(project_dir, ".superharness", "profile.yaml")
-            _profile: dict = {}
-            if os.path.isfile(_profile_file):
-                try:
-                    with open(_profile_file, encoding="utf-8") as _pf:
-                        _profile = _yaml.safe_load(_pf.read()) or {}
-                except Exception:
-                    pass
-            _paused_timeout = int(_profile.get("paused_timeout_minutes", 30))
-            _changed = _reconcile_paused_dead_pids(_inbox_items)
-            _changed |= _reconcile_paused_timeout(_inbox_items, _paused_timeout)
-            if _changed:
+            if _reconcile_paused_dead_pids(_inbox_items):
                 with _inbox_lock(_inbox_file):
                     with open(_inbox_file, "w", encoding="utf-8") as _f:
                         _yaml.dump(_inbox_items, _f)
     except Exception as e:
-        print(f"Warning: paused reconciliation failed: {e}", file=sys.stderr)
+        print(f"Warning: paused dead-pid reconciliation failed: {e}", file=sys.stderr)
+
+    # Unified lifecycle reconciler (paused timeout, review timeout, in_progress timeout)
+    try:
+        from superharness.engine.lifecycle_rules import reconcile_lifecycle
+        reconcile_lifecycle(project_dir)
+    except Exception as e:
+        print(f"Warning: lifecycle reconciliation failed: {e}", file=sys.stderr)
 
     # Inbox GC: reconcile stale items against contract
     try:
@@ -1530,61 +1481,6 @@ def _reconcile_discussion_contract(project_dir: str) -> int:
             return 0
 
     return updated
-
-
-def _reconcile_stale_review_requested(project_dir: str, timeout_minutes: int = 120) -> int:
-    """Revert review_requested tasks back to report_ready after timeout_minutes of no activity.
-
-    A review that never gets submitted should not block the pipeline forever.
-    Default timeout: 120 minutes. Configurable via profile.yaml review_timeout_minutes.
-    Returns count of tasks reverted.
-    """
-    import yaml as _yaml
-
-    if timeout_minutes <= 0:
-        return 0
-
-    contract_file = os.path.join(project_dir, ".superharness", "contract.yaml")
-    if not os.path.isfile(contract_file):
-        return 0
-
-    try:
-        with open(contract_file, encoding="utf-8") as _f:
-            doc = _yaml.safe_load(_f.read()) or {}
-    except Exception:
-        return 0
-
-    now = datetime.now(timezone.utc)
-    reverted = 0
-
-    for task in doc.get("tasks") or []:
-        if not isinstance(task, dict):
-            continue
-        if task.get("status") != "review_requested":
-            continue
-        review_ts = task.get("review_requested_at") or task.get("updated_at") or ""
-        if not review_ts:
-            continue
-        try:
-            ts = datetime.fromisoformat(str(review_ts).replace("Z", "+00:00"))
-            age_minutes = (now - ts).total_seconds() / 60
-        except (ValueError, TypeError):
-            continue
-        if age_minutes >= timeout_minutes:
-            task["status"] = "report_ready"
-            reverted += 1
-            print(f"review-timeout: {task.get('id')} → report_ready "
-                  f"({int(age_minutes)}m >= {timeout_minutes}m limit)")
-
-    if reverted:
-        try:
-            with open(contract_file, "w", encoding="utf-8") as _f:
-                _yaml.dump(doc, _f, default_flow_style=False, sort_keys=False, allow_unicode=True)
-        except Exception as e:
-            print(f"Warning: failed to write contract after review timeout revert: {e}", file=sys.stderr)
-            return 0
-
-    return reverted
 
 
 def _find_scripts_dir() -> str:
