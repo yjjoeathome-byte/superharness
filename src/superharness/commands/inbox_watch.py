@@ -994,6 +994,10 @@ def _auto_retry_failed(project_dir: str) -> None:
                 # stopped and should not be auto-retried.
                 if item.get("reason"):
                     continue
+                # Skip items the failure_classifier flagged as not retryable
+                # (permanent_block, quota, no_op).
+                if item.get("failure_class") in ("permanent_block", "quota", "no_op"):
+                    continue
                 retry_count = int(item.get("retry_count", 0) or 0)
                 max_retries = int(item.get("max_retries", 3) or 3)
                 if retry_count >= max_retries:
