@@ -132,8 +132,19 @@ def _validate_contract(
     """
     from superharness.engine.yaml_helpers import safe_load
 
-    doc = safe_load(contract_file, dict)
-    tasks = doc.get("tasks") or []
+    # Prefer SQLite (post-migration source of truth). Falls back to YAML
+    # only when SQLite is empty or unreadable, so dashboard-driven owner
+    # changes (which write SQLite-only) take effect immediately.
+    tasks: list = []
+    try:
+        from superharness.engine import state_reader
+        project_dir = os.path.dirname(os.path.dirname(os.path.abspath(contract_file)))
+        tasks = list(state_reader.get_tasks(project_dir) or [])
+    except Exception:
+        tasks = []
+    if not tasks:
+        doc = safe_load(contract_file, dict)
+        tasks = doc.get("tasks") or []
 
     task = next((t for t in tasks if isinstance(t, dict) and str(t.get("id", "")) == task_id), None)
     if task is None:

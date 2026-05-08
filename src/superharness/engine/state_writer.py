@@ -72,9 +72,11 @@ def set_task_status(
 ) -> bool:
     """Update a contract task's status via SQLite (post-YAML removal).
 
-    force=True bypasses the user-facing transition graph. The lifecycle
-    reconciler uses it for system-driven moves (timeout → archived /
-    failed) that are intentionally outside the normal interactive flow.
+    SQLite is the only backend (is_sqlite_only is permanently true);
+    no YAML write path exists. force=True bypasses the user-facing
+    transition graph. The lifecycle reconciler uses it for system-driven
+    moves (timeout → archived/failed) that are intentionally outside the
+    normal interactive flow.
     """
     from superharness.engine.db import get_connection, init_db
     from superharness.engine import tasks_dao
@@ -98,6 +100,11 @@ def set_task_status(
 
         if from_status is not None and task_row.status != from_status:
             return False
+
+        # Idempotent: setting the same status twice is a no-op success,
+        # not a transition. Skip validation and the change set.
+        if task_row.status == status:
+            return True
 
         # Validate transition against legal status graph (skipped under force=True)
         if not force:
