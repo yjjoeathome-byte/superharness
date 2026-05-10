@@ -11,18 +11,6 @@ from pathlib import Path
 
 import pytest
 
-# TODO(macos-flake): the dashboard subprocess never becomes responsive on
-# macos GitHub runners and produces no stdout/stderr even with
-# PYTHONUNBUFFERED=1, defeating both the timeout-bump and stream-capture
-# diagnostics. The same dashboard runs cleanly on ubuntu and on
-# Windows-Native E2E. Skipping until the macos-specific stall is rooted
-# out — the dashboard endpoints themselves are exercised on linux, and
-# real macos coverage comes from the local pre-merge run.
-pytestmark = pytest.mark.skipif(
-    sys.platform == "darwin" and os.environ.get("CI") == "true",
-    reason="dashboard subprocess silently hangs on macos GitHub runners; tracked as follow-up",
-)
-
 REPO_ROOT = Path(__file__).parent.parent.parent
 SRC = str(REPO_ROOT / "src")
 

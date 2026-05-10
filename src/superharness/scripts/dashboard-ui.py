@@ -3157,7 +3157,7 @@ def main() -> int:
     _my_pid = os.getpid()
     try:
         import subprocess as _sp
-        _ps = _sp.run(["ps", "ax", "-o", "pid=,args="], capture_output=True, text=True).stdout
+        _ps = _sp.run(["ps", "ax", "-o", "pid=,args="], capture_output=True, text=True, timeout=10).stdout
         for _line in _ps.splitlines():
             _line = _line.strip()
             _is_dash = (
@@ -3185,7 +3185,7 @@ def main() -> int:
                 # Find its port via lsof
                 _lsof = _sp.run(
                     ["lsof", "-a", "-i", "TCP", "-sTCP:LISTEN", "-n", "-P", "-p", str(_other_pid)],
-                    capture_output=True, text=True,
+                    capture_output=True, text=True, timeout=10,
                 ).stdout
                 _existing_port = None
                 for _ll in _lsof.splitlines():
