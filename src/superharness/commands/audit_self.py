@@ -1,9 +1,9 @@
 """audit-self — validate superharness codebase health and protocol compliance.
 
 Verification includes:
-1. SQLite-only data access: No unauthorized raw YAML reads of state files.
+1. SQLite-only data access: No unauthorized raw YAML reads of state files (contract, inbox, failures, decisions).
 2. Logging compliance: Use centralized logging_utils.get_logger.
-3. Changelog hygiene: Ensure CHANGELOG.md is append-only (not fully implemented).
+3. Changelog hygiene: Ensure CHANGELOG.md exists and is append-only.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import argparse
 import os
 import re
 import sys
+import subprocess
 from pathlib import Path
 
 from superharness.logging_utils import get_logger
@@ -39,8 +40,12 @@ def run_audit_self(project_dir: str) -> int:
     yaml_patterns = [
         r"safe_load\(.*contract\.yaml",
         r"safe_load\(.*inbox\.yaml",
+        r"safe_load\(.*failures\.yaml",
+        r"safe_load\(.*decisions\.yaml",
         r"yaml\.safe_load\(.*contract",
         r"yaml\.safe_load\(.*inbox",
+        r"yaml\.safe_load\(.*failures",
+        r"yaml\.safe_load\(.*decisions",
     ]
     
     for root, _, files in os.walk(src_dir):
@@ -72,13 +77,46 @@ def run_audit_self(project_dir: str) -> int:
                     issues += 1
 
     # 3. Changelog existence
-    print("Checking CHANGELOG.md...")
+    print("Checking CHANGELOG.md existence...")
     changelog = os.path.join(project_dir, "CHANGELOG.md")
     if not os.path.exists(changelog):
         print("  [FAIL] CHANGELOG.md is missing")
         issues += 1
     else:
         print("  [PASS] CHANGELOG.md exists")
+
+        # 4. Changelog hygiene (append-only)
+        print("Checking CHANGELOG.md hygiene (append-only)...")
+        try:
+            # Check for deletions in CHANGELOG.md compared to HEAD
+            # -U0 gives no context lines, making it easier to parse deletions
+            result = subprocess.run(
+                ["git", "diff", "-U0", "HEAD", "--", changelog],
+                capture_output=True,
+                text=True,
+                cwd=project_dir
+            )
+            if result.returncode == 0:
+                # Deletions in git diff start with '-' but not '---'
+                deletions = [
+                    line for line in result.stdout.splitlines() 
+                    if line.startswith("-") and not line.startswith("---")
+                ]
+                if deletions:
+                    print("  [FAIL] CHANGELOG.md is not append-only (deletions detected):")
+                    for line in deletions:
+                        print(f"         {line}")
+                    issues += 1
+                else:
+                    print("  [PASS] CHANGELOG.md is append-only")
+            else:
+                # git diff failed (maybe not a git repo or no HEAD yet)
+                # We skip instead of fail as this might be a clean repo state
+                print(f"  [SKIP] Could not verify append-only status (git diff returned {result.returncode})")
+                if result.stderr:
+                    print(f"         stderr: {result.stderr.strip()}")
+        except Exception as e:
+            print(f"  [SKIP] Could not verify append-only status ({e})")
 
     if issues > 0:
         print(f"\nAudit FAILED with {issues} issue(s).")

@@ -362,3 +362,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-13: fix(db): add _migration_v15 for operator_commands table and bump CURRENT_SCHEMA_VERSION to 15; fixes 7 test_telegram_gateway failures
 - 2026-05-13: test(db): add schema invariant regression guards — migration count vs CURRENT_SCHEMA_VERSION, all required tables present after init_db, user_version matches schema version
 - 2026-05-13: chore(release): bump version to 1.57.0
+- 2026-05-13: feat(audit-self): implement audit-self command for compliance checking — expanded YAML patterns, implemented CHANGELOG append-only check, registered command, and added 6 unit tests.
