@@ -281,6 +281,55 @@ def _validate_contract(
         )
 
 
+def _validate_contract_sqlite(
+    project_dir: str,
+    task_id: str,
+    target: str,
+    *,
+    plan_only: bool = False,
+    force_reassign: bool = False,
+) -> None:
+    """Validate task project_path and owner from SQLite (no contract.yaml read).
+
+    Mirrors _validate_contract but reads exclusively from state.db.
+    Missing tasks are silently allowed (task may not exist yet in SQLite).
+    """
+    try:
+        from superharness.engine.db import get_connection, init_db
+        from superharness.engine import tasks_dao
+        conn = get_connection(project_dir)
+        try:
+            init_db(conn)
+            task = tasks_dao.get(conn, task_id)
+        finally:
+            conn.close()
+    except Exception:
+        return
+
+    if task is None:
+        return
+
+    # project_path check
+    task_path = str(task.project_path or "")
+    if task_path:
+        canonical = os.path.realpath(task_path)
+        if canonical != project_dir:
+            _abort(
+                f"Task '{task_id}' project_path mismatch.\n"
+                f"  db: {canonical}\n"
+                f"  expected: {project_dir}"
+            )
+
+    # Owner check
+    owner = str(task.owner or "").strip()
+    if owner and owner != target:
+        if not force_reassign:
+            _abort(
+                f"blocked: task '{task_id}' is owned by '{owner}', not '{target}'.\n"
+                f"  To dispatch to a different agent, pass --force-reassign."
+            )
+
+
 def _check_watcher_health(project_dir: str) -> bool:
     """Check if the watcher launchd job is loaded for this project."""
     if platform.system() != "Darwin":

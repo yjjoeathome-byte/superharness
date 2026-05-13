@@ -64,6 +64,8 @@ class TaskRow:
     # v12: contract lock — snapshot of acceptance_criteria + tdd frozen at plan_approved
     locked_contract: str | None = None
     contract_locked_at: str | None = None
+    # v16: explicit timeout override (stored as string of minutes, e.g. "45")
+    estimated_minutes: str | None = None
 
 def upsert(conn: sqlite3.Connection, task: TaskRow) -> TaskRow:
     """Insert or update a task. Bumps version on update."""
@@ -83,8 +85,8 @@ def upsert(conn: sqlite3.Connection, task: TaskRow) -> TaskRow:
                 updated_at, plan_proposed_at, plan_approved_at, in_progress_at,
                 report_ready_at, done_at, cancelled_at, version, parent_id,
                 verified, verified_at, verified_by, deadline_minutes,
-                workflow, autonomy, require_tdd
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                workflow, autonomy, require_tdd, estimated_minutes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 title=excluded.title, owner=excluded.owner, status=excluded.status,
                 effort=excluded.effort, project_path=excluded.project_path,
@@ -108,6 +110,7 @@ def upsert(conn: sqlite3.Connection, task: TaskRow) -> TaskRow:
                 workflow=excluded.workflow,
                 autonomy=excluded.autonomy,
                 require_tdd=excluded.require_tdd,
+                estimated_minutes=excluded.estimated_minutes,
                 version=tasks.version + 1
             RETURNING *
         """, (
@@ -118,7 +121,7 @@ def upsert(conn: sqlite3.Connection, task: TaskRow) -> TaskRow:
             task.report_ready_at, task.done_at, task.cancelled_at, task.version, task.parent_id,
             int(task.verified), task.verified_at, task.verified_by,
             task.deadline_minutes,
-            task.workflow, task.autonomy, require_tdd_val,
+            task.workflow, task.autonomy, require_tdd_val, task.estimated_minutes,
         ))
         row = cursor.fetchone()
         if not row:
@@ -338,4 +341,5 @@ def _row_to_task(conn: sqlite3.Connection, row: sqlite3.Row, blocked_by: list[st
         extras_json=row["extras_json"] if "extras_json" in keys else None,
         locked_contract=row["locked_contract"] if "locked_contract" in keys else None,
         contract_locked_at=row["contract_locked_at"] if "contract_locked_at" in keys else None,
+        estimated_minutes=row["estimated_minutes"] if "estimated_minutes" in keys else None,
     )
