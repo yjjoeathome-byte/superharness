@@ -1,8 +1,91 @@
 # Handoff — superharness
 
-> Latest: 2026-05-11, branch `docs/claude-mem-integration`, iter 10 (dashboard cards) + iter 11 (token usage + insights) land
-> Previous: 2026-05-11 earlier, iter 9 (claude-code summarizer)
-> PyPI latest: v1.55.0
+> Latest: 2026-05-14, gateway Phase 1 + ntfy.sh backend shipped (v1.58.4 → v1.58.5)
+> Previous: 2026-05-11, claude-mem integration iters 10-11
+> PyPI latest: v1.58.5
+
+---
+
+## 2026-05-14 session: gateway notifications (Phase 1) + ntfy.sh backend
+
+### What landed
+
+Three PRs shipped this session:
+
+| PR | Version | What |
+|----|---------|------|
+| #242 | v1.58.2 | Gateway relay backend — SSH exec to self-hosted relay, machine-level credentials |
+| #244 | v1.58.4 | Dual backend — relay + direct Telegram bot; security audit doc |
+| #246 | v1.58.5 | ntfy.sh as third direct backend; Phase 3 roadmap |
+
+### Architecture
+
+Outbound-only notification gateway (Phase 1). No inbound commands — GatewayListener exists but is not wired anywhere.
+
+**Dispatch priority order:** relay → telegram → ntfy
+
+```
+dispatch_notification(text)
+  → relay_is_configured()       → send via SSH exec to relay (POST /outbound/<dest>)
+  → telegram_is_configured()    → send via Telegram Bot API directly
+  → ntfy_is_configured()        → send via ntfy.sh HTTP POST /<topic>
+  → False, ""
+```
+
+All credentials in `~/.config/superharness/credentials.env` (0600, machine-level). Nothing in project `.superharness/` directory.
+
+Credential keys:
+- `SUPERHARNESS_RELAY_SSH_HOST`, `SUPERHARNESS_RELAY_TOKEN`, `SUPERHARNESS_RELAY_DEST`
+- `SUPERHARNESS_TELEGRAM_BOT_TOKEN`, `SUPERHARNESS_TELEGRAM_CHAT_ID`
+- `SUPERHARNESS_NTFY_TOPIC`, `SUPERHARNESS_NTFY_SERVER`
+
+### Onboard wizard
+
+`shux onboard --section gateway` prompts for backend choice (relay / telegram / ntfy / skip), then credentials, then events checklist. Backend label (non-secret) written to `profile.yaml`; secrets go to `credentials.env` only.
+
+Events checklist (all 5 enabled by default): `plan_proposed`, `plan_approved`, `report_ready`, `task_failed`, `task_closed`.
+
+### Security posture
+
+Full threat model in `docs/gateway-security.md`. Key points:
+- Relay is categorically more secure — no third party in the path, SSH transport, your own infrastructure
+- ntfy.sh self-hosted is the best relay-free fallback
+- Telegram direct: bot token at `~/.config/superharness/credentials.env`, never in project dir
+- Phase 2 (inbound `/approve`) deferred — 5 hardening controls required first (forward-origin reject, rate limit, freshness window, inline-button confirm, DM-only default)
+
+### Phase 3 roadmap (docs/gateway-security.md)
+
+Four tracks in recommended build order:
+
+1. **B (next):** Multi-channel routing — ntfy.sh done; Slack webhooks next if needed
+2. **Phase 2 first:** Inbound `/approve` with 5 hardening controls
+3. **C:** Pairing-code flow for secure operator onboarding (from hermes-agent design)
+4. **A:** Inline-button approvals (Telegram callback_query — requires Phase 2)
+5. **D:** Smart digest — batch low-priority events, break-through for task_failed
+
+### Also fixed this session
+
+- `shux onboard` full wizard now invokes `ONBOARD_SECTIONS` — previously the 7 interactive sections were defined but never called in the full wizard path
+- Stop-hook `session-turn-end.sh not found` — caused by `pipx install -e .` (editable); fix: `pipx install . --force` (non-editable, files copied to venv)
+
+### Files changed
+
+- `src/superharness/engine/relay_client.py` — full relay + telegram + ntfy backends, unified `dispatch_notification`
+- `src/superharness/ui/sections/gateway.py` — 3-backend wizard, `setup_ntfy`, `_configure_ntfy`
+- `src/superharness/commands/notify.py` — uses `dispatch_notification`
+- `src/superharness/commands/onboard.py` — ONBOARD_SECTIONS now invoked in full wizard
+- `tests/unit/test_gateway_wizard.py` — 35 tests (relay + telegram + ntfy + dispatcher)
+- `docs/gateway-security.md` — threat model, hermes-agent comparison, Phase 1/2/3 roadmap
+
+### What the next session should do
+
+1. Configure ntfy.sh if a self-hosted instance is available: `shux onboard --section gateway` → pick ntfy, enter server URL + topic.
+2. Phase 2 when ready: implement the 5 hardening controls with regression tests (test names are pre-defined in `docs/gateway-security.md` open hardening section).
+3. Slack webhook as additional direct backend (optional, ~20 lines, same pattern as ntfy).
+
+### State
+
+On `main`, v1.58.5 published to PyPI, installed locally.
 
 ---
 
