@@ -12,21 +12,14 @@ summary: |
   references identified across 10 files for the next session.
 
 done:
-  - delegate.py: corrected handoff overstatement (already migrated via phase1
-    state_reader). 3 cosmetic prompt strings fixed.
-  - 14 skipped tests → 0: all @pytest.mark.skip decorators removed.
-    25/25 enqueue tests pass. Assertions updated for SQLite behavior.
-  - onboard.py: 5 refs fixed (3 cosmetic, 2 functional left as-is — legacy
-    YAML artifact + write_contract already syncs to SQLite).
+  - "delegate.py: corrected handoff overstatement (already migrated via phase1 state_reader). 3 cosmetic prompt strings fixed."
+  - "14 skipped tests -> 0: all @pytest.mark.skip decorators removed. 25/25 enqueue tests pass. Assertions updated for SQLite behavior."
+  - "onboard.py: 5 refs fixed (3 cosmetic, 2 functional left as-is — legacy YAML artifact + write_contract already syncs to SQLite)."
   - Handoff doc updated to reflect corrected scope.
 
 bugs_found_and_fixed:
-  - contract_io.py:96: _task_row_from_dict always used project_dir for
-    project_path, ignoring any explicit value from YAML fixtures. Fixed to
-    `str(t.get("project_path") or project_dir)`.
-  - inbox_enqueue.py:314: _validate_contract_sqlite silently skipped NULL
-    project_path (if not task_path). Added explicit NULL rejection before
-    the mismatch check.
+  - "contract_io.py:96 — _task_row_from_dict always used project_dir for project_path, ignoring any explicit value from YAML fixtures. Fixed to str(t.get('project_path') or project_dir)."
+  - "inbox_enqueue.py:314 — _validate_contract_sqlite silently skipped NULL project_path. Added explicit NULL rejection before the mismatch check."
 
 files_changed_this_session:
   - src/superharness/commands/delegate.py (3 prompt strings)
