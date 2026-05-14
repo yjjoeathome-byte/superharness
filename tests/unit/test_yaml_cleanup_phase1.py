@@ -99,7 +99,7 @@ class TestGetTaskEffortTimeoutSQLite:
 
 class TestValidateContractSQLite:
     def test_valid_task_passes(self, project: Path) -> None:
-        _insert_task(project, id="t1", status="todo", owner="claude-code",
+        _insert_task(project, id="t1", status="plan_approved", owner="claude-code",
                      project_path=str(project))
         from superharness.commands.inbox_enqueue import _validate_contract_sqlite
         # Should not raise
