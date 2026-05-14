@@ -363,3 +363,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-13: test(db): add schema invariant regression guards — migration count vs CURRENT_SCHEMA_VERSION, all required tables present after init_db, user_version matches schema version
 - 2026-05-13: chore(release): bump version to 1.57.0
 - 2026-05-13: feat(audit-self): implement audit-self command for compliance checking — expanded YAML patterns, implemented CHANGELOG append-only check, registered command, and added 6 unit tests.
+- 2026-05-14: refactor(audit-self): abstract static analysis rules into engine/audit_rules.py and enhance CLI output formatting.
