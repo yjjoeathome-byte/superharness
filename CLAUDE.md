@@ -118,3 +118,7 @@ Schema version: `1.0` — validated by `ADAPTER_SCHEMA_VERSION` in Morpheme's `a
 - This allows bypassing permission prompts and inheriting session context (warm-start).
 - For manual troubleshooting, use `shux delegate --via cli`.
 - See `docs/CONCEPT-sdk-vs-cli.md` for details.
+
+## Strict Installation Decoupling
+
+Once installed (e.g., to ~/.local/bin), the project binary must NEVER depend on the local repository path (~/DevOpsSec) for execution, configuration, or data. All paths must be relative to the installation root or use standard system config paths (~/.config).

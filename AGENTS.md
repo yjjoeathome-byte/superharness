@@ -109,3 +109,7 @@ If a task has **>3 acceptance criteria** or touches **>4 files**, decompose into
 - Some tests need a SQLite DB in `.superharness/` — use test fixtures in `tests/fixtures/`.
 - Dashboard port-detection tests fail when no dashboard is running (pre-existing, safe to ignore).
 - Use `uv` for running Python: `uv run pytest`, `uv run python -m superharness`.
+
+## Strict Installation Decoupling
+
+Once installed (e.g., to ~/.local/bin), the project binary must NEVER depend on the local repository path (~/DevOpsSec) for execution, configuration, or data. All paths must be relative to the installation root or use standard system config paths (~/.config).

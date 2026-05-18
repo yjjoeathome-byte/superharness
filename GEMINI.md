@@ -123,3 +123,7 @@ After writing the report and setting status to `report_ready`:
 - Append a CHANGELOG.md line.
 - Commit on your feature branch.
 - Stop. The operator reviews and closes.
+
+## Strict Installation Decoupling
+
+Once installed (e.g., to ~/.local/bin), the project binary must NEVER depend on the local repository path (~/DevOpsSec) for execution, configuration, or data. All paths must be relative to the installation root or use standard system config paths (~/.config).
