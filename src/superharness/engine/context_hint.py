@@ -90,6 +90,16 @@ def build_context_hint(project_dir: str, task: dict) -> str:
     files, and returns a pre-built context string the agent can use immediately.
     """
     lines: list[str] = []
+
+    # 0. Agent memory (global + project — Hermes adaptation)
+    try:
+        from superharness.engine.agent_memory import get_dispatch_memory_context
+        memory_context = get_dispatch_memory_context(project_dir)
+        if memory_context:
+            lines.append(memory_context)
+    except Exception as e:
+        logger.warning("Memory context injection failed: %s", e)
+
     keywords = _extract_keywords(task)
 
     # 1. Keywords & source files

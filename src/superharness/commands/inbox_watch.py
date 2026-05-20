@@ -2832,6 +2832,56 @@ def _analyze_task_logs(project_dir: str) -> None:
 
             # Check latest log for activity
             latest_log = logs[0]
+
+            # ── Tool-loop guardrail (Hermes adaptation) ──────────────────
+            # Before escalating to failed, check if the agent is stuck in a
+            # tool-call loop. If detected, block the task instead of just
+            # failing the inbox item — prevents infinite retry loops.
+            try:
+                from superharness.engine.loop_detector import detect_loop, LoopGuard
+                loop_result = detect_loop(latest_log)
+                if loop_result.get("loop_detected"):
+                    guard = LoopGuard(
+                        os.path.join(project_dir, ".superharness")
+                    )
+                    action = guard.check(item.task_id, loop_result)
+                    if action["action"] == "block":
+                        # Block the task (not just the inbox item)
+                        from superharness.engine.state_writer import set_task_status
+                        block_reason = action.get("reason", loop_result.get("reason", "tool-loop detected"))
+                        set_task_status(project_dir, item.task_id, "blocked",
+                                       force=True, failed_reason=block_reason)
+                        inbox_dao.update_status(conn, item.id, from_status="launched",
+                                               to_status="failed", now=_now_utc(),
+                                               reason=f"blocked: {block_reason}")
+                        # Record to agent memory so future dispatches learn
+                        try:
+                            from superharness.engine.agent_memory import append
+                            pattern = loop_result.get("pattern", "unknown")
+                            append(project_dir, "pitfalls.md",
+                                   f"Tool loop detected: {pattern} — {block_reason}. "
+                                   "Avoid repeating the same tool call without progress.")
+                        except Exception as e:
+                            logger.warning("inbox_watch unexpected error: %s", e, exc_info=True)
+                            pass
+                        _ledger_record2(conn, task_id=item.task_id, agent="watcher",
+                                       action="block_loop",
+                                       details={"pattern": loop_result.get("pattern"),
+                                                "reason": block_reason,
+                                                "count": loop_result.get("count")},
+                                       now=_now_utc())
+                        print(f"log-analyzer: '{item.task_id}' → BLOCKED (tool-loop: "
+                              f"{loop_result.get('pattern')} — {block_reason})")
+                        escalated += 1
+                        continue
+                    elif action["action"] == "warn":
+                        print(f"log-analyzer: '{item.task_id}' — tool-loop WARNING "
+                              f"({loop_result.get('pattern')}, cycle {action.get('reason', '')})")
+            except Exception as e:
+                logger.warning("inbox_watch unexpected error: %s", e, exc_info=True)
+                pass
+            # ── End tool-loop guardrail ─────────────────────────────────
+
             try:
                 log_mtime = datetime.fromtimestamp(os.path.getmtime(latest_log), tz=timezone.utc)
                 inactive_minutes = (now - log_mtime).total_seconds() / 60
