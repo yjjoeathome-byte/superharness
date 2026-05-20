@@ -31,111 +31,7 @@ def _abort(msg: str, code: int = 1) -> None:
     sys.exit(code)
 
 
-def _build_context_hint(project_dir: str, task: dict) -> str:
-    """Build a compact context block from task metadata to reduce agent cold-start.
-
-    Scans acceptance criteria and TDD block for keywords, finds matching source
-    files, and returns a pre-built context string the agent can use immediately.
-    """
-    lines: list[str] = []
-
-    # Extract keywords from acceptance criteria + TDD
-    keywords: list[str] = []
-    for ac in task.get("acceptance_criteria") or []:
-        # Pull nouns/identifiers from criteria
-        for word in re.findall(r'[a-z_]{4,}', str(ac).lower()):
-            if word not in ("that", "this", "with", "from", "have", "been", "should", "must", "when", "each", "into"):
-                keywords.append(word)
-    tdd = task.get("tdd") or {}
-    for phase in ("red", "green", "refactor"):
-        for word in re.findall(r'[a-z_]{4,}', str(tdd.get(phase, "")).lower()):
-            if word not in ("that", "this", "with", "from", "have", "been", "should", "must", "when", "each", "into", "test", "tests", "code", "make", "pass"):
-                keywords.append(word)
-
-    # Deduplicate, take top 10
-    seen_kw = set()
-    unique_kw = []
-    for kw in keywords:
-        if kw not in seen_kw:
-            seen_kw.add(kw)
-            unique_kw.append(kw)
-    top_keywords = unique_kw[:10]
-
-    # 1. Keywords & Source Files
-    if top_keywords:
-        src_dir = os.path.join(project_dir, "src")
-        if not os.path.isdir(src_dir):
-            src_dir = project_dir
-
-        relevant_files: set[str] = set()
-        for kw in top_keywords[:5]:  # limit to 5 greps
-            try:
-                r = subprocess.run(
-                    ["grep", "-rl", "--include=*.py", "-m", "3", kw, src_dir],
-                    capture_output=True, text=True, check=False, timeout=5,
-                )
-                for f in r.stdout.strip().splitlines()[:3]:
-                    if f:
-                        relevant_files.add(os.path.relpath(f, project_dir))
-            except Exception as e:
-                logger.warning("delegate.py unexpected error: %s", e, exc_info=True)
-                pass
-        if relevant_files:
-            lines.append("\nRelevant source files (start here, don't explore from scratch):")
-            for f in sorted(relevant_files)[:10]:
-                lines.append(f"  - {f}")
-
-    # 2. Recent git changes
-    try:
-        r = subprocess.run(
-            ["git", "diff", "--name-only", "HEAD~3"],
-            capture_output=True, text=True, check=False, timeout=5,
-            cwd=project_dir,
-        )
-        recent = [f for f in r.stdout.strip().splitlines() if f.endswith(".py")][:5]
-        if recent:
-            lines.append("\nRecently changed files:")
-            for f in recent:
-                lines.append(f"  - {f}")
-    except Exception as e:
-        logger.warning("delegate.py unexpected error: %s", e, exc_info=True)
-        pass
-    # 3. Past skill hints
-    try:
-        from superharness.engine.skill_extractor import get_skill_hints
-        skill_hints = get_skill_hints(project_dir, task)
-        if skill_hints:
-            lines.append("\nRelated past skills (reuse proven approaches):")
-            for h in skill_hints:
-                lines.append(f"  - {h}")
-    except Exception as e:
-        logger.warning("delegate.py unexpected error: %s", e, exc_info=True)
-        pass
-    # 4. Failure pattern hints & System health (Self-healing)
-    task_id = str(task.get("id", ""))
-    if task_id:
-        try:
-            from superharness.engine.failure_patterns import get_failure_hints
-            hints = get_failure_hints(project_dir, task_id)
-            if hints:
-                lines.append("\nPrior failure hints (avoid repeating these mistakes):")
-                for h in hints:
-                    lines.append(f"  - {h}")
-                
-                # Injection of system health context
-                try:
-                    from superharness.commands.doctor import get_doctor_summary
-                    health = get_doctor_summary(project_dir)
-                    if health:
-                        lines.append("\nCurrent system health (check for environmental blockers):")
-                        lines.append(health)
-                except Exception as e:
-                    logger.warning("delegate.py unexpected error: %s", e, exc_info=True)
-                    pass
-        except Exception as e:
-            logger.warning("delegate.py unexpected error: %s", e, exc_info=True)
-            pass
-    return "\n".join(lines) if lines else ""
+from superharness.engine.context_hint import build_context_hint
 
 
 def _rotate_launcher_logs(log_dir: Path, task_id: str, agent: str, keep: int = 5) -> None:
@@ -1065,7 +961,7 @@ def delegate(
                 user_instructions = f"\n\nUser instructions for this task:\n{user_instructions}"
 
         # Build context hint to reduce cold-start exploration time
-        context_hint = _build_context_hint(project_dir, task_obj or {})
+        context_hint = build_context_hint(project_dir, task_obj or {})
 
         if target == "claude-code":
             if latest_handoff:

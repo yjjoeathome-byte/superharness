@@ -1021,14 +1021,7 @@ def contract_owners(contract_file: Path) -> list[str]:
     return owners
 
 
-def parse_utc_timestamp(raw: str) -> dt.datetime | None:
-    value = raw.strip().strip("'\"")
-    if not value:
-        return None
-    try:
-        return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
+from superharness.engine.state_reader import parse_iso_utc as parse_utc_timestamp
 
 
 def watcher_health(runtime: dict, items: list[dict], now_utc: str, heartbeat: dict | None = None) -> dict:

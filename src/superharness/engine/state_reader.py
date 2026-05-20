@@ -467,14 +467,24 @@ def _ledger_from_markdown(project_dir: str, hours: int | None = None, limit: int
     return results[:limit]
 
 
-def _parse_iso_utc(ts: str):
+def parse_iso_utc(raw: str):
     """Parse an ISO-8601 timestamp string to a timezone-aware datetime.
 
-    Handles the 'Z' suffix by replacing it with '+00:00'.
+    Handles the 'Z' suffix, surrounding quotes, and returns None on failure.
     """
     from datetime import datetime, timezone
-    if ts.endswith("Z"):
-        ts = ts[:-1] + "+00:00"
-    return datetime.fromisoformat(ts)
+    value = raw.strip().strip("'\"")
+    if not value:
+        return None
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+# Legacy alias kept for internal compatibility
+_parse_iso_utc = parse_iso_utc
 
 
