@@ -14,6 +14,9 @@ import click
 from superharness import __version__
 from superharness.logging_utils import get_logger as _bootstrap_logger
 
+import logging
+_logger = logging.getLogger(__name__)
+
 # Bootstrap the central logger once so every `logging.getLogger("superharness.*")`
 # call in any module propagates to the rotating file handler. Modules don't
 # need to know the logger exists — stdlib hierarchy does the routing.
@@ -21,12 +24,13 @@ _bootstrap_logger("superharness").debug("cli bootstrap")
 
 # Model shorthand → full model ID used by `shux run --model <shorthand>`.
 # "opus" resolves to the current-generation max-tier model.
+# Override via env vars: SUPERHARNESS_MODEL_SONNET, _HAIKU, _OPUS.
 MODEL_SHORTCUTS: dict[str, str] = {
-    "sonnet":    "claude-sonnet-4-6",
-    "haiku":     "claude-haiku-4-5-20251001",
-    "opus":      "claude-opus-4-7",
-    "opus-4-6":  "claude-opus-4-7",  # alias — same cost as 4.7, route to latest
-    "opus-4-7":  "claude-opus-4-7",
+    "sonnet":    os.environ.get("SUPERHARNESS_MODEL_SONNET", "claude-sonnet-4-6"),
+    "haiku":     os.environ.get("SUPERHARNESS_MODEL_HAIKU", "claude-haiku-4-5-20251001"),
+    "opus":      os.environ.get("SUPERHARNESS_MODEL_OPUS", "claude-opus-4-7"),
+    "opus-4-6":  os.environ.get("SUPERHARNESS_MODEL_OPUS", "claude-opus-4-7"),
+    "opus-4-7":  os.environ.get("SUPERHARNESS_MODEL_OPUS", "claude-opus-4-7"),
 }
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -206,8 +210,8 @@ def _register_operator_memory():
 
         main.add_command(_om_cmd)
         main.add_command(_of_cmd)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register operator-memory commands: %s", e)
 
 _register_operator_memory()
 
@@ -218,8 +222,8 @@ def _register_explain():
         main.add_command(cmd_explain, name="explain")
         main.add_command(cmd_explain, name="why")
         main.add_command(cmd_explain, name="wtf")
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register explain commands: %s", e)
 
 _register_explain()
 
@@ -228,8 +232,8 @@ def _register_daemon():
     try:
         from superharness.commands.daemon import cmd_daemon
         main.add_command(cmd_daemon)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register daemon commands: %s", e)
 
 _register_daemon()
 
@@ -239,8 +243,8 @@ def _register_mcp():
     try:
         from superharness.mcp.cli import cmd_mcp
         main.add_command(cmd_mcp)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register MCP commands: %s", e)
 
 _register_mcp()
 
@@ -250,8 +254,8 @@ def _register_onboard():
     try:
         from superharness.commands.onboard import cmd_onboard
         main.add_command(cmd_onboard)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register onboard command: %s", e)
 
 _register_onboard()
 
@@ -260,8 +264,8 @@ def _register_config():
     try:
         from superharness.commands.config import cmd_config
         main.add_command(cmd_config)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register config command: %s", e)
 
 _register_config()
 
@@ -270,8 +274,8 @@ def _register_observation():
     try:
         from superharness.commands.observation import cmd_observation_group
         main.add_command(cmd_observation_group)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register observation commands: %s", e)
 
 _register_observation()
 
@@ -288,8 +292,8 @@ def _register_workflow():
             cmd_workflow(list(args))
 
         main.add_command(workflow_cmd)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register workflow command: %s", e)
 
 _register_workflow()
 
@@ -306,8 +310,8 @@ def _register_migrate_state():
             cmd_migrate_state(list(args))
 
         main.add_command(migrate_state_cmd)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Failed to register migrate-state command: %s", e)
 
 _register_migrate_state()
 
@@ -319,7 +323,8 @@ def _find_dashboard_processes():
         ps_out = _sp.run(
             ["ps", "ax", "-o", "pid=,args="], capture_output=True, text=True
         ).stdout
-    except Exception:
+    except Exception as e:
+        logger.warning("cli.py unexpected error: %s", e, exc_info=True)
         return []
 
     results = []
@@ -375,7 +380,8 @@ def _is_dashboard_running(project_dir: str = None) -> tuple:
     try:
         import importlib.metadata as _meta
         _installed_ver = _meta.version("superharness")
-    except Exception:
+    except Exception as e:
+        logger.warning("cli.py unexpected error: %s", e, exc_info=True)
         _installed_ver = None
 
     def _version_ok(port: int) -> bool:
@@ -390,7 +396,8 @@ def _is_dashboard_running(project_dir: str = None) -> tuple:
                 print(f"dashboard version mismatch: running={running_ver} installed={_installed_ver} — will restart")
                 return False
             return True
-        except Exception:
+        except Exception as e:
+            logger.warning("cli.py unexpected error: %s", e, exc_info=True)
             return False
 
     if project_dir is not None:
@@ -408,9 +415,9 @@ def _is_dashboard_running(project_dir: str = None) -> tuple:
                         with urllib.request.urlopen(req, timeout=1) as resp:
                             if resp.status == 200 and _version_ok(port):
                                 return True, port
-            except Exception:
+            except Exception as e:
+                logger.warning("cli.py unexpected error: %s", e, exc_info=True)
                 pass
-
         # Priority 2: Fallback to process scanning
         for pid, port, proj in _find_dashboard_processes():
             if proj and os.path.realpath(proj) == real_proj and port:
@@ -419,7 +426,8 @@ def _is_dashboard_running(project_dir: str = None) -> tuple:
                     with urllib.request.urlopen(req, timeout=1) as resp:
                         if resp.status == 200 and _version_ok(port):
                             return True, port
-                except Exception:
+                except Exception as e:
+                    logger.warning("cli.py unexpected error: %s", e, exc_info=True)
                     pass
         return False, None
     # Fallback: check default port 8787
@@ -429,7 +437,8 @@ def _is_dashboard_running(project_dir: str = None) -> tuple:
             if resp.status == 200 and _version_ok(8787):
                 return True, 8787
         return False, None
-    except Exception:
+    except Exception as e:
+        logger.warning("cli.py unexpected error: %s", e, exc_info=True)
         return False, None
 
 
@@ -467,7 +476,8 @@ def _run_dashboard(args):
                     os.kill(_pid, _sig.SIGTERM)
                     import time as _t
                     _t.sleep(1)
-                except Exception:
+                except Exception as e:
+                    logger.warning("cli.py unexpected error: %s", e, exc_info=True)
                     pass
                 break
 
@@ -536,10 +546,9 @@ def _run_dashboard(args):
                         "started_at": _time2.time(),
                         "project": proj,
                     }, _f, indent=2)
-    except Exception:
+    except Exception as e:
+        logger.warning("cli.py unexpected error: %s", e, exc_info=True)
         pass
-
-
 @main.command(name="dashboard-kill")
 @click.option("--port", "-p", type=int, default=None, help="Kill only the dashboard on this port.")
 @click.option("--project", "proj", default=None, help="Kill only the dashboard serving this project directory.")
@@ -804,7 +813,6 @@ def cmd_shux():
   shux uninstall           ← remove watcher and system artifacts
   shux update              ← git pull + re-run init to refresh templates
   shux discuss <sub>       ← manage discussions and approval gates
-  shux help                ← show this message
 
 Full session flow:
   shux init → shux doctor → shux contract → shux continue → shux close <id>""")
@@ -889,13 +897,6 @@ def cmd_run(args):
 def cmd_version():
     """Show version."""
     click.echo(f"superharness {__version__}")
-
-
-@main.command(name="help")
-@click.pass_context
-def cmd_help(ctx):
-    """Show help message."""
-    click.echo(ctx.parent.get_help())
 
 
 @main.group()
