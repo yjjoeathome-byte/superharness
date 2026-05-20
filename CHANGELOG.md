@@ -458,3 +458,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-20: chore(release): bump to v1.62.6 (owner-as-participant guard in discuss start)
 - 2026-05-20: ci(security): ignore PYSEC-2025-183 (disputed pyjwt CVE, no fix version, transitive via fastmcp)
 - 2026-05-20: fix(senior-review): resolve 11 defects from senior code review — duplicate _migration_v5, duplicate "todo" state machine key, 392→0 bare except Exception blocks (all now log), _safe_get/_safe_json_load helpers in tasks_dao, managed_connection context manager, env-overridable model shortcuts, removed redundant cmd_help, backup_db now raises on failure, unified duplicate _ACTIVE_WORK_STATES
+- 2026-05-20: refactor(dashboard): extract dashboard management from cli.py → commands/dashboard.py (C4 decomposition, 1,022→648 lines)
