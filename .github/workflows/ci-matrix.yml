@@ -25,9 +25,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+      - uses: actions/checkout@44c48f1cbdf5a15ad5f4125146137d3e5b3e976b # v4.1.7
 
-      - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3 # v5.2.0
+      - uses: actions/setup-python@0b5efc86ac2088db8cc8f63504ece925ca6a2648 # v5.2.0
         with:
           python-version: "3.11"
 
@@ -51,9 +51,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+      - uses: actions/checkout@44c48f1cbdf5a15ad5f4125146137d3e5b3e976b # v4.1.7
 
-      - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3 # v5.2.0
+      - uses: actions/setup-python@0b5efc86ac2088db8cc8f63504ece925ca6a2648 # v5.2.0
         with:
           python-version: "3.11"
 
@@ -77,9 +77,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+      - uses: actions/checkout@44c48f1cbdf5a15ad5f4125146137d3e5b3e976b # v4.1.7
 
-      - uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3 # v5.2.0
+      - uses: actions/setup-python@0b5efc86ac2088db8cc8f63504ece925ca6a2648 # v5.2.0
         with:
           python-version: "3.11"
 

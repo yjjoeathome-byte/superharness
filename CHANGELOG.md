@@ -444,3 +444,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-20: fix(inbox_watch): orphan-advance uses failed_participant (not consensus) when zero verdicts submitted — prevents auto-consensus race on discussion rounds
 - 2026-05-20: test(orphan-advance): add partial-verdicts test; update zero-verdicts test to expect failed_participant
 - 2026-05-20: chore(release): bump to v1.62.3 (auto-approve workflow guard + orphan-advance race fix)
+- 2026-05-20: chore(ci): upgrade GitHub Actions to Node.js 24-compatible versions — actions/checkout@44c48f1 (v4.1.7) and actions/setup-python@0b5efc86 (v5.2.0) pinned to latest hashes.

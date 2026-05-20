@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        uses: actions/checkout@44c48f1cbdf5a15ad5f4125146137d3e5b3e976b # v4.1.7
 
       - name: Validate shell entrypoints
         run: src/superharness/scripts/check-shell-entrypoints.sh
@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+        uses: actions/checkout@44c48f1cbdf5a15ad5f4125146137d3e5b3e976b # v4.1.7
 
       - name: Entrypoint help smoke
         run: |
