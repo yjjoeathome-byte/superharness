@@ -245,3 +245,36 @@ def test_full_self_improvement_cycle(tmp_path: Path) -> None:
                 am.GLOBAL_MEMORY_DIR = original
     finally:
         os.unlink(log_path)
+
+
+def test_cross_project_promotion_multiple_projects(tmp_path: Path) -> None:
+    """Pattern seen once each across 3 different projects should promote."""
+    from superharness.engine.agent_memory import (
+        append, ensure_project_memory, _count_pattern_across_sibling_projects,
+        PROMOTION_THRESHOLD, promote_to_global,
+    )
+
+    pattern = "2026-05-20: cross-project pattern — use async/await for I/O"
+
+    # 3 projects each see the same pattern once
+    for i in range(PROMOTION_THRESHOLD):
+        proj = tmp_path / f"project_{i}"
+        proj.mkdir()
+        ensure_project_memory(str(proj))
+        append(str(proj), "pitfalls.md", pattern)
+
+    # Cross-project sibling count should be 3 (3 sibling projects with pattern)
+    proj_a = tmp_path / "project_0"
+    total = _count_pattern_across_sibling_projects(str(proj_a), "pitfalls.md", pattern)
+    assert total >= PROMOTION_THRESHOLD, f"Expected >=3 across siblings, got {total}"
+
+    # Promotion — use real global dir via monkeypatch to avoid pollution
+    import superharness.engine.agent_memory as am
+    with tempfile.TemporaryDirectory() as global_override:
+        original = am.GLOBAL_MEMORY_DIR
+        try:
+            am.GLOBAL_MEMORY_DIR = global_override
+            result = promote_to_global(str(proj_a), "pitfalls.md")
+            assert result is True, f"Cross-project promotion should work (count={total})"
+        finally:
+            am.GLOBAL_MEMORY_DIR = original

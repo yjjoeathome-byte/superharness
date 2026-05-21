@@ -51,7 +51,7 @@ def test_unique_patterns_not_overcounted(agent_memory, tmp_path: Path) -> None:
 def test_pattern_not_promoted_below_threshold(agent_memory, tmp_path: Path) -> None:
     """Pattern with <3 occurrences should NOT be promoted."""
     pdir = agent_memory.ensure_project_memory(str(tmp_path))
-    pattern = "avoid pytest -n auto on macOS"
+    pattern = "test-unique-xyz-2026: avoid running database migrations on weekends"
 
     # Write only 2 occurrences
     for _ in range(2):

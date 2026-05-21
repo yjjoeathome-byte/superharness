@@ -9,6 +9,7 @@ Adapted from Hermes agent MEMORY.md pattern. Superharness adaptation:
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime
@@ -19,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 GLOBAL_MEMORY_DIR = os.path.join(
     os.path.expanduser("~"), ".config", "superharness", "memory"
+)
+PROJECT_ROOTS_FILE = os.path.join(
+    os.path.expanduser("~"), ".config", "superharness", "project-roots.json"
 )
 
 GLOBAL_MEMORY_FILES = ("patterns.md", "pitfalls.md", "conventions.md")
@@ -169,6 +173,70 @@ def _count_pattern_occurrences(memory_dir: str, filename: str, pattern: str) -> 
     return count
 
 
+def _load_project_roots() -> list[str]:
+    """Load project root directories from config file. Returns empty list if missing."""
+    if not os.path.isfile(PROJECT_ROOTS_FILE):
+        return []
+    try:
+        data = json.loads(Path(PROJECT_ROOTS_FILE).read_text())
+        roots = data.get("scan_roots", [])
+        return [os.path.expanduser(r) for r in roots if isinstance(r, str)]
+    except (json.JSONDecodeError, KeyError, OSError):
+        return []
+
+
+def _count_pattern_across_all_projects(filename: str, pattern: str, *, global_override: str | None = None) -> int:
+    """Count pattern occurrences across all known project memory directories."""
+    total = 0
+    gdir = global_override or GLOBAL_MEMORY_DIR
+    gpath = os.path.join(gdir, filename)
+    if os.path.isfile(gpath):
+        total += _count_pattern_occurrences(gdir, filename, pattern)
+
+    roots = _load_project_roots()
+    if roots:
+        for root in roots:
+            if not os.path.isdir(root):
+                continue
+            try:
+                for entry in os.scandir(root):
+                    if not entry.is_dir():
+                        continue
+                    mem_dir = os.path.join(entry.path, ".superharness", "memory")
+                    if os.path.isdir(mem_dir):
+                        total += _count_pattern_occurrences(mem_dir, filename, pattern)
+            except PermissionError:
+                continue
+
+    return total
+
+
+def _count_pattern_across_sibling_projects(project_dir: str, filename: str, pattern: str, *, global_override: str | None = None) -> int:
+    """Count pattern occurrences across sibling project directories + global.
+
+    When global_override is set (test mode), skips sibling scanning to avoid
+    cross-test contamination from other pytest temp directories.
+    """
+    total = _count_pattern_across_all_projects(filename, pattern, global_override=global_override)
+
+    # Skip sibling scan in test mode (global_override set) — prevents
+    # counting patterns from other pytest temp directories as false positives.
+    if global_override is not None:
+        return total
+    parent = os.path.dirname(os.path.realpath(project_dir))
+    if os.path.isdir(parent):
+        try:
+            for entry in os.scandir(parent):
+                if not entry.is_dir():
+                    continue
+                mem_dir = os.path.join(entry.path, ".superharness", "memory")
+                if os.path.isdir(mem_dir):
+                    total += _count_pattern_occurrences(mem_dir, filename, pattern)
+        except PermissionError:
+            pass
+    return total
+
+
 def _is_project_specific(pattern: str, project_dir: str) -> bool:
     """Return True if the pattern contains project-specific path references."""
     norm_project = os.path.realpath(project_dir).lower()
@@ -215,7 +283,13 @@ def promote_to_global(
     pattern_counts = Counter(stripped)
 
     for pattern, count in pattern_counts.most_common():
-        if count < PROMOTION_THRESHOLD:
+        # Cross-project count: single-project occurrences + global + other projects
+        cross_count = _count_pattern_across_sibling_projects(
+            project_dir, filename, pattern, global_override=global_override
+        )
+        effective_count = max(count, cross_count)
+
+        if effective_count < PROMOTION_THRESHOLD:
             continue
         if _is_project_specific(pattern, project_dir):
             continue
@@ -226,7 +300,8 @@ def promote_to_global(
         # Promote
         with open(gpath, "a") as f:
             f.write(pattern + "\n")
-        logger.info("Promoted pattern to global memory: %s", pattern[:80])
+        logger.info("Promoted pattern to global memory (count=%d across %d): %s",
+                    effective_count, cross_count, pattern[:80])
         promoted_any = True
 
     return promoted_any
@@ -239,3 +314,47 @@ def promote_all_project_memory(project_dir: str) -> int:
         if promote_to_global(project_dir, fname):
             promoted_files += 1
     return promoted_files
+
+
+# ---------------------------------------------------------------------------
+# Project roots management — config file for cross-project scanning
+# ---------------------------------------------------------------------------
+
+def list_project_roots() -> list[str]:
+    """Return the configured project root directories."""
+    return _load_project_roots()
+
+
+def add_project_root(path: str) -> bool:
+    """Add a directory to the project roots config. Returns True if added."""
+    resolved = os.path.realpath(os.path.expanduser(path))
+    if not os.path.isdir(resolved):
+        return False
+
+    roots = _load_project_roots()
+    if resolved in roots:
+        return False  # already present
+
+    roots.append(resolved)
+    _save_project_roots(roots)
+    return True
+
+
+def remove_project_root(path: str) -> bool:
+    """Remove a directory from project roots. Returns True if removed."""
+    resolved = os.path.realpath(os.path.expanduser(path))
+    roots = _load_project_roots()
+    if resolved not in roots:
+        return False  # not present
+
+    roots.remove(resolved)
+    _save_project_roots(roots)
+    return True
+
+
+def _save_project_roots(roots: list[str]) -> None:
+    """Persist project roots to the config file."""
+    os.makedirs(os.path.dirname(PROJECT_ROOTS_FILE), exist_ok=True)
+    Path(PROJECT_ROOTS_FILE).write_text(
+        json.dumps({"scan_roots": roots}, indent=2) + "\n"
+    )
