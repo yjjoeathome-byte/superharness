@@ -462,4 +462,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-20: refactor(delegate): extract context hint builder → engine/context_hint.py (C5 decomposition, 1,460→1,356 lines)
 - 2026-05-20: refactor(dashboard-ui): deduplicate parse_utc_timestamp → engine/state_reader.parse_iso_utc (C6 partial)
 - 2026-05-20: docs(refactor): archive 19 stale/obsolete docs, consolidate 4 overlap groups, add docs/README.md index (80+→61 active docs)
-- 2026-05-20: feat(hermes): adapt 3 self-improvement mechanisms — agent-writable two-tier memory (engine/agent_memory.py), tool-loop guardrails wired into watcher log analyzer, auto-promotion project→global memory after 3 occurrences. 25 new tests. Plan: docs/PLAN-hermes-self-improvement.md
+- 2026-05-20: feat(hermes): adapt 3 self-improvement mechanisms — agent-writable two-tier memory (engine/agent_memory.py), tool-loop guardrails wired into watcher log analyzer, auto-promotion project→global memory after 3 occurrences. 33 new tests. Plan: docs/PLAN-hermes-self-improvement.md. Bump to v1.62.7.
