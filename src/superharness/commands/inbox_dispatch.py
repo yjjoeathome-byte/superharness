@@ -503,7 +503,7 @@ def _sqlite_mirror_dispatch(
     """Mirror inbox dispatch status change to SQLite. Never raises."""
     try:
         from superharness.engine.db import get_connection, init_db, transaction
-        from superharness.engine import inbox_dao, ledger_dao, yaml_sync
+        from superharness.engine import inbox_dao, ledger_dao
         conn = get_connection(project_dir)
         try:
             init_db(conn)
@@ -519,11 +519,6 @@ def _sqlite_mirror_dispatch(
                         now=now, reason=reason or None,
                     ):
                         break
-                yaml_sync.enqueue_op(
-                    conn, op_type="update_inbox",
-                    payload={"id": item_id, "status": to_status},
-                    now=now,
-                )
         finally:
             conn.close()
     except Exception as e:

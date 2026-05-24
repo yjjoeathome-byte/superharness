@@ -64,7 +64,7 @@ def _sqlite_mirror_inbox_enqueue(project_dir: str, items: list[dict], now: str) 
     """Mirror new inbox items to SQLite. Never raises."""
     try:
         from superharness.engine.db import get_connection, init_db, transaction
-        from superharness.engine import inbox_dao, ledger_dao, yaml_sync
+        from superharness.engine import inbox_dao, ledger_dao
         conn = get_connection(project_dir)
         try:
             init_db(conn)
@@ -83,12 +83,6 @@ def _sqlite_mirror_inbox_enqueue(project_dir: str, items: list[dict], now: str) 
                         plan_only=bool(item.get("plan_only", False)),
                         now=item.get("created_at", now),
                     )
-                    yaml_sync.enqueue_op(
-                        conn,
-                        op_type="enqueue_inbox",
-                        payload=item,
-                        now=now,
-                    )
                 ledger_dao.record(
                     conn, agent="watcher", action="auto_enqueue",
                     details={"count": len(items)}, now=now,
@@ -105,7 +99,7 @@ def _sqlite_mirror_inbox_retry(project_dir: str, retried_items: list[dict], now:
     """
     try:
         from superharness.engine.db import get_connection, init_db, transaction
-        from superharness.engine import inbox_dao, ledger_dao, yaml_sync
+        from superharness.engine import inbox_dao, ledger_dao
         conn = get_connection(project_dir)
         try:
             init_db(conn)
@@ -114,12 +108,6 @@ def _sqlite_mirror_inbox_retry(project_dir: str, retried_items: list[dict], now:
                     item_id = str(item["id"])
                     retry_count = int(item.get("retry_count", 0))
                     inbox_dao.set_retry(conn, item_id, retry_count, None, now)
-                    yaml_sync.enqueue_op(
-                        conn,
-                        op_type="update_inbox",
-                        payload={"id": item_id, "status": "pending"},
-                        now=now,
-                    )
                 ledger_dao.record(
                     conn, agent="watcher", action="auto_retry",
                     details={"ids": [i["id"] for i in retried_items]}, now=now,
@@ -135,7 +123,7 @@ def _sqlite_mirror_task_status(
     """Mirror a task status change to SQLite. Never raises."""
     try:
         from superharness.engine.db import get_connection, init_db, transaction
-        from superharness.engine import tasks_dao, ledger_dao, yaml_sync
+        from superharness.engine import tasks_dao, ledger_dao
         conn = get_connection(project_dir)
         try:
             init_db(conn)
@@ -144,14 +132,7 @@ def _sqlite_mirror_task_status(
                 if task is None:
                     return
                 changes: dict = {"status": status, **(extra or {})}
-                payload: dict = {"id": task_id, **changes}
                 tasks_dao.update(conn, task_id, task.version, changes=changes)
-                yaml_sync.enqueue_op(
-                    conn,
-                    op_type="update_task_status",
-                    payload=payload,
-                    now=now,
-                )
                 ledger_dao.record(
                     conn, agent="watcher", action="task_status_change",
                     task_id=task_id, details={"status": status}, now=now,

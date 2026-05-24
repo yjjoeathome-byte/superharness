@@ -509,3 +509,5 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-23: chore(release): bump to v1.63.0 (refactor: SQLite source-of-truth Phases 2-4 — all state reads migrated, ratchet guard enforced, 43 tests updated)
 - 2026-05-23: refactor(sqlite): Phase 2-4 — SQLite source-of-truth refactor complete; 11 reader files migrated (recall, recap, context, adapter_payload, contract_today, status, inbox_watch, task, validate, mcp/handoffs, mcp/ledger, state_reader, dashboard-ui discussions/handoffs/plan_proposals); ratchet BASELINE shrunk from 15 to 4 (delegate, inbox_watch, init_project, dashboard-ui remain borderline); append_ledger dual-writes to SQLite; write_handoff_to_db auto-stubs missing tasks; 43 tests updated to seed SQLite instead of YAML fixtures; 3446 passed, 2 pre-existing failures, 0 new regressions
 - 2026-05-24: refactor(sqlite): Phase 4 complete — ratchet BASELINE empty, all state reads routed through DAOs (v1.63.1)
+- 2026-05-24: fix(docs): correct CI release trigger claim in CLAUDE.md (tags not merges)
+- 2026-05-24: chore: delete yaml_sync.py and strip its 4 no-op callers (Phase 4 cleanup)
