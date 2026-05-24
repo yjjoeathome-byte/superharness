@@ -714,7 +714,13 @@ def _do_dispatch(
 def _claim_next_item(ctx: DispatchContext) -> int | None:
     now_claim = _now_utc()
 
-    if ctx.sqlite_primary and ctx.target_filter:
+    if ctx.sqlite_primary:
+        if not ctx.target_filter:
+            print(
+                "sqlite_only mode requires --to <agent>; no YAML fallback available.",
+                file=sys.stderr,
+            )
+            return 1
         # SQLite-native path: atomically claim next pending item via inbox_dao
         item = _sqlite_claim_next(ctx.project_dir, ctx.target_filter, now_claim)
         if item is None:

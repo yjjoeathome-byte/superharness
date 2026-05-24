@@ -37,7 +37,8 @@ _SCAN_DIRS = ("commands", "engine", "mcp", "scripts")
 # --- shared state vocabulary -------------------------------------------------
 # State artifacts backed by SQLite. NOT config: profile/watcher/heartbeat/
 # scheduled.yaml and agents/*.status.yaml are config and excluded by omission.
-_STATE_TOKENS = ("handoffs", "ledger.md", "discussions", "contract.yaml",
+# "handoff" (singular) taints function parameters named handoff_dir/handoff_file.
+_STATE_TOKENS = ("handoffs", "handoff", "ledger.md", "discussions", "contract.yaml",
                  "inbox.yaml", "state.yaml")
 
 # Per-line opt-out for false positives (instruction strings, not real reads).
@@ -121,9 +122,21 @@ def _producers(tree: ast.AST) -> set[str]:
 
 
 def _tainted_vars(tree: ast.AST, producers: set[str]) -> set[str]:
-    """Variables assigned (transitively) from a state-path expression."""
+    """Variables assigned (transitively) from a state-path expression.
+
+    Also taints function parameters whose *name* contains a state token
+    (e.g. handoff_dir, handoff_file) — these are the entry points where
+    callers pass in state paths that the scanner cannot trace through call
+    boundaries.
+    """
     assigns = [n for n in ast.walk(tree) if isinstance(n, ast.Assign)]
     tainted: set[str] = set()
+    # Seed: function parameters named after state artifacts
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for arg in node.args.args:
+                if _str_has_state(arg.arg):
+                    tainted.add(arg.arg)
     changed = True
     while changed:
         changed = False
@@ -143,8 +156,8 @@ def _read_lineno(node: ast.Call, tainted: set[str], producers: set[str]) -> int 
     if isinstance(f, ast.Attribute) and f.attr in _READ_METHODS:
         if _is_state_expr(f.value, tainted, producers):
             return node.lineno
-    # glob.glob(arg) / glob.iglob(arg)
-    if isinstance(f, ast.Attribute) and f.attr in ("glob", "iglob") and _attr_name(f.value) == "glob":
+    # glob.glob(arg) / glob.iglob(arg) — also catches aliased imports (import glob as _glob)
+    if isinstance(f, ast.Attribute) and f.attr in ("glob", "iglob"):
         if node.args and _is_state_expr(node.args[0], tainted, producers):
             return node.lineno
     # os.listdir(arg) / listdir(arg)
@@ -192,15 +205,19 @@ _ALLOWLIST = {
     "engine/pack.py",              # portable export/import tool (reads everything by design)
 }
 
-# Known offenders as of 2026-05-24 (regex + AST union). Migration complete.
-# All state reads are routed through DAOs / state_reader. BASELINE is empty.
+# All known violations resolved 2026-05-24 — ratchet is now clean.
+# Adding a new violation to any scanned file will fail test_no_new_state_yaml_reads.
 BASELINE: set[str] = set()
 
-# Blind spots: with AST taint added, the former regex blind spots are now
-# detected. Any entry here is a violation NEITHER scanner can see; empty means
-# the union currently has no known false negatives. Keep for honesty — if a new
-# undetectable form is found, list it here rather than pretending completeness.
-_KNOWN_BLIND: set[str] = set()
+# Blind spots: violations the union scanner cannot reach. Document rather than
+# pretend completeness. Each entry here must have a manual/behavioral guard.
+_KNOWN_BLIND: set[str] = {
+    "commands/inbox_dispatch.py",
+    # _claim_next_item YAML else-branch calls subprocess(engine.inbox next_pending),
+    # undetectable by static AST analysis. Guard applied 2026-05-24: --to is now
+    # required in sqlite_only mode, so the else branch is never reached at runtime.
+    # The dead else-branch code still exists in source; scanner cannot see it.
+}
 
 
 def _scan_offenders() -> dict[str, list[int]]:

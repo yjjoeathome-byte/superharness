@@ -512,3 +512,5 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-24: fix(docs): correct CI release trigger claim in CLAUDE.md (tags not merges)
 - 2026-05-24: chore: delete yaml_sync.py and strip its 4 no-op callers (Phase 4 cleanup)
 - 2026-05-24: fix(sqlite-sot): remove redundant YAML fallback in contract_io.read_contract; delete 16 dead YAML state files (inbox.yaml + 15 handoff exports); strip yaml_sync test dead code
+- 2026-05-24: fix(sqlite-sot): route all handoff reads through SQLite — remove YAML globs in discuss._find_pending_handoff, cmd_status, delegate._get_latest_handoff_task, inbox_watch._find_pr_url_in_handoff; add write_handoff_to_db call in _do_approve; fix inbox_dispatch sqlite_only no-filter YAML fallback; empty BASELINE in ratchet guard; add behavioral guard tests (test_approval_sqlite_sync.py)
+- 2026-05-24: chore(release): bump to v1.63.2 (Layer 3 SQLite routing — all handoff/discuss reads through DAOs)

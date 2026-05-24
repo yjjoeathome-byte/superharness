@@ -860,22 +860,27 @@ _PR_URL_RE = __import__("re").compile(r"https://github\.com/[^/]+/[^/]+/pull/\d+
 
 
 def _find_pr_url_in_handoff(handoff_dir: str, task_id: str) -> str | None:
-    """Return the first GitHub PR URL found in any handoff outcome for task_id."""
-    import glob as _glob
-    import yaml as _yaml
-
-    pattern = os.path.join(handoff_dir, f"*{task_id}*")
-    for path in sorted(_glob.glob(pattern)):
-        try:
-            doc = _yaml.safe_load(open(path, encoding="utf-8").read()) or {}
-            for item in doc.get("outcomes") or []:
+    """Return the first GitHub PR URL found in any handoff for task_id — reads from SQLite."""
+    project_dir = os.path.dirname(os.path.dirname(os.path.abspath(handoff_dir)))
+    try:
+        from superharness.engine.db import managed_connection
+        from superharness.engine import handoffs_dao
+        with managed_connection(project_dir) as conn:
+            rows = handoffs_dao.search(conn, task_id)
+        for row in rows:
+            if str(row.task_id) != task_id:
+                continue
+            m = _PR_URL_RE.search(str(row.content or ""))
+            if m:
+                return m.group(0)
+            for item in (row.metadata or {}).get("outcomes") or []:
                 m = _PR_URL_RE.search(str(item))
                 if m:
                     return m.group(0)
-        except Exception as e:
-            logger.warning("inbox_watch unexpected error: %s", e, exc_info=True)
-            continue
-    return None
+        return None
+    except Exception as e:
+        logger.warning("_find_pr_url_in_handoff SQLite error: %s", e, exc_info=True)
+        return None
 
 
 def _select_reviewers(task: dict, candidates: list[str], profile: dict) -> list[str]:
