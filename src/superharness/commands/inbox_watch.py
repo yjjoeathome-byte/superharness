@@ -569,10 +569,13 @@ def _auto_archive_stale_tasks(project_dir: str) -> int:
             continue
 
         # Check if a report/completion handoff exists (plan-phase handoffs don't count)
-        pattern = os.path.join(handoff_dir, f"{task.id}*.yaml")
-        handoffs = glob.glob(pattern)
-        report_handoffs = [h for h in handoffs if "-report-" in os.path.basename(h)
-                           or "-done-" in os.path.basename(h)]
+        try:
+            from superharness.engine import state_reader as _sr_iw
+            task_handoffs = _sr_iw.get_handoffs(project_dir, task_id=task.id)
+            report_handoffs = [h for h in task_handoffs
+                               if str(h.get("phase", "")) in ("report", "done")]
+        except Exception:
+            report_handoffs = []
         if report_handoffs:
             continue  # Has a completion handoff — agent produced output
 

@@ -80,6 +80,23 @@ def _setup_project(tmp_path: Path) -> Path:
         + "\n"
     )
     seed_sqlite_from_yaml(project)
+    from tests.helpers import seed_sqlite_handoff
+    seed_sqlite_handoff(
+        project, "approval-task", phase="plan", status="pending_user_approval",
+        from_agent="codex-cli",
+        content="\n".join([
+            "task: approval-task",
+            "to: codex-cli",
+            "date: 2026-03-11",
+            "status: pending_user_approval",
+            "approval_gate:",
+            "  required: true",
+            "  approved_by_user: false",
+            "  approved_at: null",
+            "markdown_report: .superharness/handoffs/2026-03-11-approval-task.md",
+        ]) + "\n",
+        now="2026-03-11T00:00:00Z",
+    )
     return project
 
 

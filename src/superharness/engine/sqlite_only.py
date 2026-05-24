@@ -1,7 +1,13 @@
 """SQLite-only mode — permanent.
 
-The YAML→SQLite migration is complete. All state lives in SQLite.
-YAML files are no longer read or written for operational purposes.
+All state reads have been migrated to SQLite (Phase 3 complete, 2026-05-23).
+Four legacy readers remain baselined in tests/test_no_state_yaml_reads.py:
+  - commands/delegate.py       (reads <task>-instructions.md from handoffs dir)
+  - commands/inbox_watch.py    (AST-tainted via handoffs path)
+  - commands/init_project.py   (bootstrap-only: reads contract.yaml scaffold goal)
+  - scripts/dashboard-ui.py    (AST-tainted via handoffs path)
+
+YAML files are export-only artifacts; they are never read as authoritative input.
 Use `shux export-yaml` to generate human-readable YAML snapshots.
 """
 from __future__ import annotations

@@ -960,11 +960,11 @@ def delegate(
         print(f"Topic: {disc_topic}")
 
     else:
-        # Check for user-provided instructions file
+        # Check for user-provided instructions file (not a state artifact — noqa: state-read)
         instructions_file = os.path.join(handoff_dir, f"{task_id}-instructions.md")
         user_instructions = ""
         if os.path.isfile(instructions_file):
-            user_instructions = Path(instructions_file).read_text(encoding="utf-8").strip()
+            user_instructions = Path(instructions_file).read_text(encoding="utf-8").strip()  # noqa: state-read
             if user_instructions:
                 user_instructions = f"\n\nUser instructions for this task:\n{user_instructions}"
 

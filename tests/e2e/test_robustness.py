@@ -1095,6 +1095,26 @@ def test_discussion_view_shows_all_submissions() -> None:
                 "submitted_at": "2026-01-01T01:00:00Z",
             }))
 
+        # Seed SQLite — production code reads from discussions_dao, not YAML files
+        import sqlite3 as _sq
+        from superharness.engine.db import get_connection as _gc, init_db as _idb
+        from superharness.engine import discussions_dao as _ddao
+        _legacy = d / ".superharness" / "state.sqlite3"
+        _legacy.parent.mkdir(parents=True, exist_ok=True)
+        if not _legacy.exists():
+            _sq.connect(str(_legacy)).close()
+        _conn = _gc(str(d))
+        _idb(_conn)
+        _ddao.create(_conn, id="test-view-all", topic="Test all submissions",
+                     owners=["claude-code", "codex-cli", "opencode"],
+                     now="2026-01-01T00:00:00Z")
+        for agent in ["claude-code", "codex-cli", "opencode"]:
+            _ddao.add_round(_conn, discussion_id="test-view-all", round_number=1,
+                            agent=agent, content=f"Position from {agent}",
+                            verdict="consensus", now="2026-01-01T01:00:00Z")
+        _conn.commit()
+        _conn.close()
+
         import sys; sys.path.insert(0, "src")
         import importlib
         mod = importlib.import_module("superharness.scripts.dashboard-ui")
@@ -1278,12 +1298,19 @@ def test_fts_recall_finds_handoff_by_keyword(clean_harness: Path) -> None:
     _write_profile(clean_harness)
     _init_sqlite(clean_harness)
 
-    # Write a handoff file
+    # Write a handoff file and seed SQLite (production code reads from SQLite)
     handoffs = clean_harness / ".superharness" / "handoffs"
     handoffs.mkdir(parents=True, exist_ok=True)
     (handoffs / "test-handoff.yaml").write_text(
         "id: h1\ntask: task-a\nfrom: claude-code\nto: owner\nstatus: done\n"
         "summary: Fixed the SQLite regression bug\n"
+    )
+    from tests.helpers import seed_sqlite_handoff
+    seed_sqlite_handoff(
+        clean_harness, "task-a", phase="report", status="done",
+        from_agent="claude-code",
+        content="id: h1\ntask: task-a\nfrom: claude-code\nto: owner\nstatus: done\n"
+                "summary: Fixed the SQLite regression bug\n",
     )
 
     from superharness.engine.recall import search
@@ -1492,8 +1519,12 @@ def test_loop_detector_integration_with_watcher() -> None:
     assert "loop" in gate["reason"].lower()
 
 
-def test_fts_migration_v6_creates_table(clean_harness: Path) -> None:
-    """Migration v6 must create the handoffs_fts virtual table."""
+def test_handoffs_fts_removed_by_migration_v23(clean_harness: Path) -> None:
+    """Migration v23 drops the orphaned, misconfigured handoffs_fts table.
+
+    It was created by v6 but never populated or queried, and declared columns
+    that don't exist in the handoffs table. See docs/ANALYSIS-sqlite-doctrine-drift.md.
+    """
     from tests.e2e.test_lifecycle_fixes_regression import _write_profile, _init_sqlite
     _write_profile(clean_harness)
     _init_sqlite(clean_harness)
@@ -1503,7 +1534,7 @@ def test_fts_migration_v6_creates_table(clean_harness: Path) -> None:
     tables = [r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%fts%'"
     ).fetchall()]
-    assert "handoffs_fts" in tables, f"Migration v6 must create handoffs_fts, got: {tables}"
+    assert "handoffs_fts" not in tables, f"handoffs_fts must be dropped by v23, got: {tables}"
     conn.close()
 
 
