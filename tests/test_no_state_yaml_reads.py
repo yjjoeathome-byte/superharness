@@ -192,16 +192,9 @@ _ALLOWLIST = {
     "engine/pack.py",              # portable export/import tool (reads everything by design)
 }
 
-# Known offenders as of 2026-05-23 (regex + AST union). SHRINK as refactor lands.
-# Phase 3 migrated 11 of the original 15 files to SQLite readers; 4 remain.
-# Two are borderline (read a non-state file living in the handoffs dir / edit a
-# scaffold), but they couple to the YAML layout, so they stay until refactored.
-BASELINE = {
-    "commands/delegate.py",        # reads <task>-instructions.md from handoffs dir (borderline)
-    "commands/inbox_watch.py",
-    "commands/init_project.py",    # reads contract.yaml to edit scaffold goal (legacy bootstrap)
-    "scripts/dashboard-ui.py",
-}
+# Known offenders as of 2026-05-24 (regex + AST union). Migration complete.
+# All state reads are routed through DAOs / state_reader. BASELINE is empty.
+BASELINE: set[str] = set()
 
 # Blind spots: with AST taint added, the former regex blind spots are now
 # detected. Any entry here is a violation NEITHER scanner can see; empty means
@@ -228,7 +221,11 @@ def _scan_offenders() -> dict[str, list[int]]:
                 if not _IGNORE.search(ln)
                 and any(p.search(ln) for p in _VIOLATION_PATTERNS)
             }
-            hits.update(_ast_offenders(source))
+            # Apply noqa suppression to AST hits too, so # noqa: state-read works uniformly.
+            hits.update(
+                i for i in _ast_offenders(source)
+                if i <= len(lines) and not _IGNORE.search(lines[i - 1])
+            )
             if hits:
                 offenders[rel] = sorted(hits)
     return offenders

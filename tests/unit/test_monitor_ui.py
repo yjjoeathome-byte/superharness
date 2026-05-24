@@ -568,28 +568,27 @@ def test_monitor_watcher_health_branches(repo_root) -> None:
     assert aging_pending["oldest_pending_age_seconds"] > 300
 
 
-@pytest.mark.skip(reason="legacy YAML fixture — pending SQLite migration (see PR #208)")
 def test_monitor_config_and_pending_approvals(repo_root, tmp_path, monkeypatch) -> None:
+    from tests.helpers import seed_sqlite_handoff
     module = _load_monitor_module(repo_root)
     project = _setup_project(tmp_path)
     handoff_dir = project / ".superharness" / "handoffs"
-    md = project / ".superharness" / "handoffs" / "report.md"
-    md.write_text("# Report\n")
-    (handoff_dir / "one.yaml").write_text(
-        "\n".join(
-            [
-                "task: t1",
-                "status: pending_user_approval",
-                "markdown_report: .superharness/handoffs/report.md",
-                "approval_gate:",
-                "  required: true",
-                "  approved_by_user: false",
-            ]
-        )
-        + "\n"
+    handoff_dir.mkdir(parents=True, exist_ok=True)
+
+    seed_sqlite_handoff(
+        project,
+        task_id="t1",
+        phase="report",
+        status="pending_user_approval",
+        content={
+            "task": "t1",
+            "status": "pending_user_approval",
+            "markdown_report": ".superharness/handoffs/report.md",
+            "approval_gate": {"required": True, "approved_by_user": False},
+        },
     )
 
-    approvals = module.pending_approvals(handoff_dir)
+    approvals = module.pending_approvals(handoff_dir, project_dir=project)
     assert len(approvals) == 1
     assert approvals[0]["task"] == "t1"
     assert approvals[0]["required"] is True

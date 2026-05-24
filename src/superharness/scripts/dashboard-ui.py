@@ -86,80 +86,6 @@ def git_context(project_dir: Path) -> dict:
     return result
 
 
-def activity_feed(project_dir: Path, inbox_file: Path, ledger_file: Path, limit: int = 30) -> list[dict]:
-    """Build a combined activity feed from inbox events + ledger entries, sorted by time."""
-    import re as _re
-    events: list[dict] = []
-    cutoff_hours = 4
-
-    now = time.time()
-    cutoff = now - (cutoff_hours * 3600)
-
-    # Inbox events
-    for item in inbox_items(inbox_file):
-        ts_map = {
-            "created_at": "enqueued",
-            "launched_at": "launched",
-            "done_at": "done",
-            "failed_at": "failed",
-            "paused_at": "paused",
-            "stale_at": "stale",
-            "stopped_at": "stopped",
-        }
-        for ts_key, event_type in ts_map.items():
-            ts = str(item.get(ts_key, "")).strip().strip("'")
-            if not ts:
-                continue
-            try:
-                dt = _datetime.fromisoformat(ts.replace("Z", "+00:00"))
-                if dt.timestamp() < cutoff:
-                    continue
-            except (ValueError, TypeError):
-                continue
-            task = item.get("task", "?")
-            to = item.get("to", "?")
-            reason = item.get("pause_reason") or item.get("failed_reason") or ""
-            reason_str = f" — {reason.replace('_', ' ')}" if reason else ""
-            events.append({
-                "time": ts,
-                "type": event_type,
-                "message": f"{task} → {to}{reason_str}",
-            })
-
-    # Ledger entries
-    if ledger_file.exists():
-        try:
-            for line in ledger_file.read_text(encoding="utf-8", errors="replace").splitlines():
-                m = _re.search(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z?)", line)
-                if not m:
-                    continue
-                ts = m.group(1)
-                try:
-                    dt = _datetime.fromisoformat(ts.replace("Z", "+00:00"))
-                    if dt.timestamp() < cutoff:
-                        continue
-                except (ValueError, TypeError):
-                    continue
-                # Determine type from content
-                line_lower = line.lower()
-                if "[gc]" in line_lower:
-                    etype = "gc"
-                elif "dispatch" in line_lower:
-                    etype = "dispatch"
-                elif "review" in line_lower:
-                    etype = "Reviewing..."
-                else:
-                    etype = "ledger"
-                # Clean up the message
-                msg = _re.sub(r"^-\s*\d{4}-\d{2}-\d{2}T\S+\s*—?\s*", "", line).strip()
-                events.append({"time": ts, "type": etype, "message": msg})
-        except OSError:
-            pass
-
-    events.sort(key=lambda e: e.get("time", ""), reverse=True)
-    return events[:limit]
-
-
 from datetime import datetime as _datetime
 
 import logging
@@ -1185,45 +1111,30 @@ def contract_tasks(contract_file: Path) -> list[dict]:
     return tasks
 
 
-def pending_approvals(handoff_dir: Path) -> list[dict]:
+def pending_approvals(handoff_dir: Path, project_dir: Path | None = None) -> list[dict]:
+    """Return handoffs awaiting user approval, reading from SQLite."""
     rows: list[dict] = []
-    if not handoff_dir.exists():
-        return rows
-    for file in sorted(handoff_dir.glob("*.yaml")):
-        task = ""
-        status = ""
-        markdown_report = ""
-        required = False
-        approved = False
-        in_gate = False
-        for raw in file.read_text(encoding="utf-8", errors="replace").splitlines():
-            line = raw.rstrip()
-            stripped = line.strip()
-            if stripped.startswith("task:"):
-                task = stripped.split(":", 1)[1].strip().strip("'\"")
-            elif stripped.startswith("status:"):
-                status = stripped.split(":", 1)[1].strip().strip("'\"")
-            elif stripped.startswith("markdown_report:"):
-                markdown_report = stripped.split(":", 1)[1].strip().strip("'\"")
-            elif stripped == "approval_gate:":
-                in_gate = True
-            elif in_gate and not line.startswith("  "):
-                in_gate = False
-            elif in_gate and stripped.startswith("required:"):
-                required = stripped.split(":", 1)[1].strip().lower() == "true"
-            elif in_gate and stripped.startswith("approved_by_user:"):
-                approved = stripped.split(":", 1)[1].strip().lower() == "true"
-        pending = status == "pending_user_approval" or (required and not approved)
-        if pending:
-            rows.append(
-                {
-                    "task": task,
+    _project_dir = project_dir if project_dir is not None else handoff_dir.parent.parent
+    try:
+        from superharness.engine import state_reader as _sr
+        handoffs = _sr.get_handoffs(str(_project_dir))
+        for h in handoffs:
+            status = str(h.get("status", ""))
+            meta = h.get("metadata") or {}
+            gate = meta.get("approval_gate") or {}
+            required = bool(gate.get("required", False))
+            approved = bool(gate.get("approved_by_user", False))
+            pending = status == "pending_user_approval" or (required and not approved)
+            if pending:
+                rows.append({
+                    "task": str(h.get("task_id", "")),
                     "status": status,
                     "required": required,
                     "approved_by_user": approved,
-                    "markdown_report": markdown_report,
-                }
-            )
+                    "markdown_report": str(meta.get("markdown_report", "")),
+                })
+    except Exception:
+        pass
     return rows
 
 

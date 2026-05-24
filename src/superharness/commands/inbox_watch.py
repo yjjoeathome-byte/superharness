@@ -1108,7 +1108,6 @@ def _auto_close_report_ready(project_dir: str) -> None:
     Only runs when auto_close: true in profile.yaml (defaults to autonomy=autonomous).
     Calls close_task(skip_verify=True) with actor='watcher'.
     """
-    import glob
     import yaml as _yaml
 
     profile_file = os.path.join(project_dir, ".superharness", "profile.yaml")
@@ -1130,7 +1129,6 @@ def _auto_close_report_ready(project_dir: str) -> None:
     if not tasks:
         return
 
-    handoffs_dir = os.path.join(project_dir, ".superharness", "handoffs")
     close_count = 0
 
     for task in tasks:
@@ -1142,26 +1140,20 @@ def _auto_close_report_ready(project_dir: str) -> None:
         if not task_id:
             continue
 
-        # Find the latest report handoff for this task
-        pattern = os.path.join(handoffs_dir, f"*{task_id}*report*")
-        candidates = sorted(glob.glob(pattern), reverse=True)
-        # Also check phase=report handoffs not named with "report"
-        pattern2 = os.path.join(handoffs_dir, f"*{task_id}*.yaml")
-        for path in sorted(glob.glob(pattern2), reverse=True):
-            if path not in candidates:
-                candidates.append(path)
-
+        # Find the latest report handoff for this task via SQLite.
         handoff: dict = {}
-        for path in candidates:
-            try:
-                with open(path, encoding="utf-8") as _f:
-                    h = _yaml.safe_load(_f.read()) or {}
-                if str(h.get("task", "")) == task_id and h.get("phase") == "report":
-                    handoff = h
-                    break
-            except Exception as e:
-                logger.warning("inbox_watch unexpected error: %s", e, exc_info=True)
-                continue
+        try:
+            from superharness.engine.db import managed_connection
+            from superharness.engine import handoffs_dao
+            from dataclasses import asdict
+            with managed_connection(project_dir) as _conn:
+                row = handoffs_dao.get_latest(_conn, task_id, "report")
+                if row:
+                    handoff = asdict(row)
+                    # Flatten metadata into handoff dict for downstream consumers.
+                    handoff.update(handoff.pop("metadata", {}) or {})
+        except Exception as e:
+            logger.warning("inbox_watch handoffs_dao.get_latest failed: %s", e, exc_info=True)
 
         if not handoff:
             continue

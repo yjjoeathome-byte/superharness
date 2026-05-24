@@ -313,12 +313,15 @@ def seed_sqlite_handoff(
     *,
     phase: str = "report",
     status: str = "done",
-    content: str | None = None,
+    content: "str | dict | None" = None,
     from_agent: str | None = "claude-code",
     to_agent: str | None = None,
     now: str = "2026-01-01T00:00:00Z",
 ) -> None:
-    """Insert a handoff record into SQLite. Creates a stub task if needed."""
+    """Insert a handoff record into SQLite. Creates a stub task if needed.
+
+    `content` may be a YAML string, a dict (serialized to YAML + stored as metadata), or None.
+    """
     import sqlite3 as _sq
     from superharness.engine.db import get_connection, init_db
     from superharness.engine import handoffs_dao
@@ -330,7 +333,13 @@ def seed_sqlite_handoff(
     conn = get_connection(str(project))
     init_db(conn)
     _ensure_task_stub(conn, task_id, str(project), now)
-    body = content or f"task: {task_id}\nphase: {phase}\nstatus: {status}\n"
+    metadata: dict | None = None
+    if isinstance(content, dict):
+        import yaml as _yaml
+        body = _yaml.dump(content, default_flow_style=False, allow_unicode=True)
+        metadata = content
+    else:
+        body = content or f"task: {task_id}\nphase: {phase}\nstatus: {status}\n"
     handoffs_dao.append(
         conn,
         task_id=task_id,
@@ -339,6 +348,7 @@ def seed_sqlite_handoff(
         from_agent=from_agent,
         to_agent=to_agent,
         content=body,
+        metadata=metadata,
         now=now,
     )
     conn.commit()
