@@ -511,3 +511,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-24: refactor(sqlite): Phase 4 complete — ratchet BASELINE empty, all state reads routed through DAOs (v1.63.1)
 - 2026-05-24: fix(docs): correct CI release trigger claim in CLAUDE.md (tags not merges)
 - 2026-05-24: chore: delete yaml_sync.py and strip its 4 no-op callers (Phase 4 cleanup)
+- 2026-05-24: fix(sqlite-sot): remove redundant YAML fallback in contract_io.read_contract; delete 16 dead YAML state files (inbox.yaml + 15 handoff exports); strip yaml_sync test dead code

@@ -1027,29 +1027,6 @@ def test_sqlite_only_backend_returns_sqlite_data(clean_harness: Path) -> None:
     )
 
 
-def test_yaml_sync_is_no_op() -> None:
-    """yaml_sync.drain_queue must always return DrainResult with 0 applied/failed."""
-    from superharness.engine.yaml_sync import drain_queue, DrainResult
-    result = drain_queue("/tmp/nonexistent")
-    assert isinstance(result, DrainResult)
-    assert result.applied == 0, "drain_queue must be a no-op"
-    assert result.failed == 0, "drain_queue must be a no-op"
-
-
-def test_yaml_sync_module_is_minimal() -> None:
-    """yaml_sync.py must not contain any active sync/writeback logic beyond the docstring."""
-    src = open("src/superharness/engine/yaml_sync.py").read()
-    # Remove docstring before checking
-    if src.startswith('"""'):
-        end = src.index('"""', 3)
-        src = src[end + 3:]
-    forbidden = ["_export", "_sync_tasks", "contract.yaml", "inbox.yaml"]
-    found = [w for w in forbidden if w in src]
-    assert not found, (
-        f"yaml_sync.py must be stripped of active sync logic, found: {found}"
-    )
-
-
 def test_state_reader_no_yaml_ingestion_call() -> None:
     """Production read paths must not call any function with 'ingest' in its name."""
     import inspect

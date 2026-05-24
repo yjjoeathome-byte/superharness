@@ -440,9 +440,8 @@ def backfill_ledger_from_yaml(project_dir: str) -> dict[str, int]:
 def upsert_handoff(project_dir: str, handoff_id: str, content: dict) -> bool:
     """Write a handoff to SQLite (source of truth) and YAML (export).
 
-    Dual-writes during the SoT migration: SQLite is authoritative; the YAML
-    file is kept so readers not yet migrated to the DB keep working. Once all
-    handoff readers query SQLite, the YAML write becomes export-only.
+    SQLite is authoritative. The YAML file is a compat export — all readers
+    now query SQLite via handoffs_dao.
     """
     handoffs = os.path.join(project_dir, ".superharness", "handoffs")
     os.makedirs(handoffs, exist_ok=True)
