@@ -550,3 +550,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-27: fix(logging): ERROR-level log for discussion round timeout kills (previously silent)
 - 2026-05-27: feat(orphan): recover orphaned dispatches — mark stuck inbox items as failed so retry kicks in
 - 2026-05-27: chore(release): bump to v1.68.0 — operator daemon + deadline + orphan recovery
+- 2026-05-28: fix(discussion-dispatch): wire --tier flag to opencode dispatch (regression guard test); append structured failure diagnostic to task_log for discussion round failures; raise discussion inbox shadow row max_retries from 1 to 3 for proper retry headroom
