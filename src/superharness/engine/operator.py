@@ -171,6 +171,28 @@ class Operator:
     @staticmethod
     def _is_pid_alive(pid: int) -> bool:
         """Check if a process is alive without waiting on it (safe from forked child)."""
+        import sys
+
+        if sys.platform == "win32":
+            # os.kill(pid, 0) on Windows sends CTRL_C_EVENT (signal 0 == CTRL_C_EVENT)
+            # to the process group, which triggers KeyboardInterrupt in the calling
+            # process when pid == os.getpid(). Use OpenProcess instead.
+            import ctypes
+
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            handle = ctypes.windll.kernel32.OpenProcess(  # type: ignore[attr-defined]
+                PROCESS_QUERY_LIMITED_INFORMATION, False, pid
+            )
+            if not handle:
+                return False
+            exit_code = ctypes.c_ulong()
+            alive = bool(
+                ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))  # type: ignore[attr-defined]
+                and exit_code.value == STILL_ACTIVE
+            )
+            ctypes.windll.kernel32.CloseHandle(handle)  # type: ignore[attr-defined]
+            return alive
         try:
             os.kill(pid, 0)
             return True
