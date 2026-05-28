@@ -93,9 +93,12 @@ def _request_json(method: str, url: str, payload: dict | None = None, headers: d
 
 
 def _stop_server(server, thread) -> None:
-    # Run shutdown() in a daemon thread so it can't block pytest exit.
-    # On Windows, socketserver.shutdown() calls Event.wait() with no timeout
-    # and can hang indefinitely if serve_forever()'s select() gets stuck.
+    # On Windows, two separate blocking calls must be avoided:
+    # 1. server.shutdown() → BaseServer.__is_shut_down.wait(timeout=None) blocks if
+    #    serve_forever()'s select() loop doesn't respond. Fix: daemon thread + 3s timeout.
+    # 2. server.server_close() → ThreadingMixIn._threads.join(timeout=None) blocks if
+    #    any request-handler thread lingers (TCP TIME_WAIT on Windows). Fix: block_on_close=False.
+    server.block_on_close = False
     shutdown_thread = threading.Thread(target=server.shutdown, daemon=True)
     shutdown_thread.start()
     shutdown_thread.join(timeout=3)
