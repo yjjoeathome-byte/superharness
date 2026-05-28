@@ -92,10 +92,10 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install pytest pytest-cov pyyaml click ruamel.yaml && pip install -e .
+        run: pip install pytest pytest-cov pytest-timeout pyyaml click ruamel.yaml && pip install -e .
 
       - name: Run unit tests
-        run: python3 -m pytest tests/unit -q
+        run: python3 -m pytest tests/unit -q --timeout=60
         env:
           PYTHONPATH: src
           PYTHONUTF8: "1"
