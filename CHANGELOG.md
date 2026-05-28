@@ -560,3 +560,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-28: fix(ci): sqlite3.connect timeout=5000 corrected to timeout=5.0 (seconds not ms) — prevents 83-minute lock hang on Windows; unit-tests CI job capped at timeout-minutes: 20 as safety net
 - 2026-05-28: fix(tests): test_uninstall_all_removes_lock_dirs uses controlled tmp dir via TMPDIR env var to eliminate TOCTOU race; _run_python accepts extra_env; add pytest-timeout 60s to unit-tests CI to surface Windows hang as named failure
 - 2026-05-28: chore(ci): add --full-trace to unit-tests on all platforms to show exact traceback for the Windows thread hang
+- 2026-05-28: fix(tests): _stop_server in test_monitor_ui.py wraps server.shutdown() in a daemon thread with 3s timeout to prevent Windows hang — socketserver.shutdown() calls Event.wait(timeout=None) which blocks indefinitely when serve_forever select() gets stuck
