@@ -73,6 +73,7 @@ def _start_server(module, repo_root: Path, project: Path):
         server = module.ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
     except PermissionError as exc:
         pytest.skip(f"Socket bind not permitted in this environment: {exc}")
+    server.daemon_threads = True  # prevent request-handler thread accumulation across tests
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address
