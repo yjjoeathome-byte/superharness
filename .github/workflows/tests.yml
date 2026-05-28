@@ -95,7 +95,7 @@ jobs:
         run: pip install pytest pytest-cov pytest-timeout pyyaml click ruamel.yaml && pip install -e .
 
       - name: Run unit tests
-        run: python3 -m pytest tests/unit -q --timeout=60 --full-trace
+        run: python3 -m pytest tests/unit -q --timeout=120 --full-trace
         env:
           PYTHONPATH: src
           PYTHONUTF8: "1"

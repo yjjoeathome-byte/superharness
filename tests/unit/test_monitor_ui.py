@@ -99,17 +99,14 @@ def _request_json(method: str, url: str, payload: dict | None = None, headers: d
 
 
 def _stop_server(server, thread) -> None:
-    # On Windows, two separate blocking calls must be avoided:
-    # 1. server.shutdown() → BaseServer.__is_shut_down.wait(timeout=None) blocks if
-    #    serve_forever()'s select() loop doesn't respond. Fix: daemon thread + 3s timeout.
-    # 2. server.server_close() → ThreadingMixIn._threads.join(timeout=None) blocks if
-    #    any request-handler thread lingers (TCP TIME_WAIT on Windows). Fix: block_on_close=False.
     server.block_on_close = False
-    shutdown_thread = threading.Thread(target=server.shutdown, daemon=True)
-    shutdown_thread.start()
-    shutdown_thread.join(timeout=3)
-    if shutdown_thread.is_alive():
-        server.socket.close()  # Force-close if shutdown is stuck
+    # Call shutdown() directly — serve_forever() polls every 0.5s (its poll_interval) and
+    # has no lingering sub-threads because we use synchronous dispatch. It responds within
+    # one poll cycle, so this returns in ≤ 0.5s.
+    # Do NOT wrap in a daemon thread here: Thread.start() blocks at _started.wait() on
+    # Windows when the OS scheduler is saturated after ~2000 cumulative thread creations.
+    # Creating one more thread per teardown triggers the same hang we fixed in _start_server.
+    server.shutdown()
     server.server_close()
     thread.join(timeout=2)
 
