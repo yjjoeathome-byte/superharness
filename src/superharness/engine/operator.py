@@ -174,10 +174,10 @@ class Operator:
         try:
             os.kill(pid, 0)
             return True
-        except ProcessLookupError:
-            return False
         except PermissionError:
-            return True  # exists, no permission to signal
+            return True  # process exists but we lack signal permission
+        except OSError:
+            return False  # ESRCH on Unix; various codes on Windows = not alive
 
     def monitor_and_recover(self, poll_interval: int = 5):
         """Loop forever, restarting any crashed components.

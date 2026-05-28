@@ -556,3 +556,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-28: fix(operator): singleton enforcement — Operator.start_stack now checks operator-state.json PID before spawning, refuses duplicate instances; add operator stop command; 5 regression tests
 - 2026-05-28 (v1.68.2): chore(release): bump to v1.68.2 — 59-failure test baseline + operator singleton enforcement
 - 2026-05-28: fix(discussion): consensus threshold formula — n≤2 requires all, n≥3 requires n-1; rules.py no-args lists rules; delegate.py orchestrator skipped in print_only unless --orchestrate passed; robustness test updated to 4-owner scenario matching n-1 policy
+- 2026-05-28: fix(ci): _is_pid_alive catches OSError broadly for Windows compatibility; _agent_available reorders checks — quota/rate-limit first so CI environments without codex binary report the correct blocker
