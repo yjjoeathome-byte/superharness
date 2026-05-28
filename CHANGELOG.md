@@ -557,3 +557,4 @@ chore: submitted gemini-cli round 1 position for gap analysis discussion
 - 2026-05-28 (v1.68.2): chore(release): bump to v1.68.2 — 59-failure test baseline + operator singleton enforcement
 - 2026-05-28: fix(discussion): consensus threshold formula — n≤2 requires all, n≥3 requires n-1; rules.py no-args lists rules; delegate.py orchestrator skipped in print_only unless --orchestrate passed; robustness test updated to 4-owner scenario matching n-1 policy
 - 2026-05-28: fix(ci): _is_pid_alive catches OSError broadly for Windows compatibility; _agent_available reorders checks — quota/rate-limit first so CI environments without codex binary report the correct blocker
+- 2026-05-28: fix(ci): sqlite3.connect timeout=5000 corrected to timeout=5.0 (seconds not ms) — prevents 83-minute lock hang on Windows; unit-tests CI job capped at timeout-minutes: 20 as safety net
