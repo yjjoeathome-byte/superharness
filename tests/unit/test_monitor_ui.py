@@ -73,7 +73,12 @@ def _start_server(module, repo_root: Path, project: Path):
         server = module.ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
     except PermissionError as exc:
         pytest.skip(f"Socket bind not permitted in this environment: {exc}")
-    server.daemon_threads = True  # prevent request-handler thread accumulation across tests
+    # Process requests synchronously in the serve_forever thread instead of spawning a
+    # new OS thread per request. This eliminates Windows thread-starvation: after ~2000
+    # tests, each making several HTTP requests, the thread count saturates the Windows
+    # scheduler and Thread.start() hangs indefinitely at _started.wait().
+    # process_request_thread already handles exceptions and calls shutdown_request.
+    server.process_request = server.process_request_thread  # type: ignore[method-assign]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address
