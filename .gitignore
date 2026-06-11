@@ -63,3 +63,8 @@ json
 *.pem
 *.p12
 *.pfx
+# Session working docs — handoffs, audits, plans, reports
+docs/HANDOFF-*.md
+docs/AUDIT-*.md
+docs/PLAN-*.md
+docs/bulletproof-report-*.md
