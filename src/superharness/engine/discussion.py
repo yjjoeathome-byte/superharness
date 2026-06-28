@@ -157,6 +157,12 @@ def cmd_submit_round(
             except Exception as e:
                 logger.warning("discussion.py unexpected error: %s", e, exc_info=True)
                 pass
+        # Fold structured points into the persisted position text; the
+        # discussions schema has no dedicated points column, so otherwise
+        # --points-file is parsed and silently dropped.
+        if points:
+            rendered = "\n".join(f"- {p}" for p in points)
+            position = f"{position}\n\nPoints:\n{rendered}" if position else f"Points:\n{rendered}"
         discussions_dao.add_round(
             conn,
             discussion_id=disc_id,
@@ -187,6 +193,10 @@ def compute_consensus(verdicts: dict[str, str], participants: list[str]) -> bool
     Quorum rule: n≤2 requires all participants; n≥3 tolerates one abstaining
     participant (n-1 suffices).  Any 'disagree' or 'partial' verdict blocks.
     """
+    if not participants:
+        # No participants → no quorum. Without this guard required=0 and
+        # all([]) is vacuously True, declaring spurious consensus.
+        return False
     n = len(participants)
     required = n if n <= 2 else n - 1
     submitted = {a: v.lower() for a, v in verdicts.items() if a in participants}
@@ -556,7 +566,7 @@ def cmd_status(discussion_dir: str) -> int:
             "status": disc.status,
             "participants": disc.owners,
             "current_round": current_round,
-            "max_rounds": 3,  # not stored in SQLite yet
+            "max_rounds": disc.max_rounds,
             "created_at": disc.created_at,
             "closed_at": disc.closed_at,
             "rounds": rounds_info,
@@ -590,7 +600,7 @@ def cmd_list(discussions_dir: str) -> int:
                 "topic": row.topic,
                 "status": row.status,
                 "current_round": current_round,
-                "max_rounds": 3,
+                "max_rounds": row.max_rounds,
                 "participants": row.owners,
                 "dir": os.path.join(discussions_dir, row.id),
             })
@@ -678,7 +688,7 @@ def cmd_round_context(discussion_dir: str, round_: int, agent: str) -> int:
             "discussion_id": disc.id,
             "topic": disc.topic,
             "round": round_,
-            "max_rounds": 3,
+            "max_rounds": disc.max_rounds,
             "agent": agent,
             "other_agents": other_agents,
             "prior_rounds": [],
